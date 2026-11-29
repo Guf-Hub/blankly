@@ -130,7 +130,7 @@ Requires macOS 13 or later. Apple Silicon and Intel.
 
 ## If something goes wrong
 
-Blankly writes errors to the macOS system log. File names and paths are not written there, only the format and an error code. Nothing is sent anywhere.
+Blankly writes errors and each shortcut press to the macOS system log. File names and paths are not written there, only the format and an error code. Nothing is sent anywhere.
 
 To see the last hour, run in Terminal:
 
