@@ -596,7 +596,14 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                               nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
             DispatchQueue.main.async {
-                if let ext = app.formatIDs[hk.id] { app.quickCreate(ext) } else { app.showMenu() }
+                // В журнал — какое сочетание сработало: по записи видно, дошло ли нажатие до Blankly
+                if let ext = app.formatIDs[hk.id] {
+                    log.notice("shortcut fired: .\(ext, privacy: .public)")
+                    app.quickCreate(ext)
+                } else {
+                    log.notice("shortcut fired: main")
+                    app.showMenu()
+                }
             }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
