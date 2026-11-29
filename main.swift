@@ -244,6 +244,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
     // проверяет подпись ключом из Info.plist (SUPublicEDKey) и ставит новую версию сам.
     lazy var updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: self)
     var updateVersion: String? // нашлась новая версия — показываем пункт вверху меню
+    var updateWindowOpen = false // показаны окна обновления — на это время Blankly виден в Доке
 
     func applicationDidFinishLaunching(_ n: Notification) {
         // Событие запуска есть только здесь: в applicationWillFinishLaunching оно ещё nil.
@@ -271,9 +272,17 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
         if !handleShowingUpdate { updateVersion = update.displayVersionString }
     }
-    func standardUserDriverWillFinishUpdateSession() { updateVersion = nil }
+    func standardUserDriverWillFinishUpdateSession() {
+        updateVersion = nil
+        updateWindowOpen = false
+        if settings?.hasOpenWindows != true { NSApp.setActivationPolicy(.accessory) }
+    }
 
     @objc func openUpdate() {
+        // Окна обновления показывает Sparkle. У фоновой программы их не вернуть, если уйти в другую программу,
+        // поэтому до конца обновления Blankly виден в Доке — как при открытых настройках.
+        updateWindowOpen = true
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         updater.checkForUpdates(nil)
     }
@@ -283,6 +292,9 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         if let s = settings, s.hasOpenWindows {
             NSApp.activate(ignoringOtherApps: true)
             (s.fmtWindow?.isVisible == true ? s.fmtWindow : s.window)?.makeKeyAndOrderFront(nil)
+        } else if updateWindowOpen {
+            // идёт обновление — щелчок по значку в Доке возвращает его окно, меню не нужно
+            NSApp.activate(ignoringOtherApps: true)
         } else {
             showMenu()
         }
@@ -790,7 +802,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     // У фоновой программы нет значка в Доке и в ⌘Tab: ушли в другую программу — окна не вернуть.
     // Поэтому, пока открыты настройки или «Форматы», Blankly показывается в Доке, закрыли всё — прячется.
     func showInDock(_ on: Bool) {
-        NSApp.setActivationPolicy(on ? .regular : .accessory)
+        NSApp.setActivationPolicy(on || app.updateWindowOpen ? .regular : .accessory)
     }
 
     // Запись сочетания: главное (owner "main") или для формата (owner — расширение)
