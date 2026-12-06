@@ -580,26 +580,42 @@ func cleanBase(_ typed: String, ext: String, fallback: String) -> String {
 
 // MARK: - Шаблоны: переменные
 
-// {date} → 2026-11-05, {time} → 14-30, {name} → введённое имя
-func fillVars(_ s: String, name: String, now: Date = Date()) -> String {
+// {date} → 2026-11-05, {time} → 14-30, {name} → введённое имя.
+// rtf — текст RTF: там скобки записаны как \{date\}, а имя должно быть в кодах RTF (rtfEscaped).
+func fillVars(_ s: String, name: String, now: Date = Date(), rtf: Bool = false) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
     f.dateFormat = "yyyy-MM-dd"
     let date = f.string(from: now)
     f.dateFormat = "HH-mm"
     let time = f.string(from: now)
-    return s.replacingOccurrences(of: "{date}", with: date)
-        .replacingOccurrences(of: "{time}", with: time)
-        .replacingOccurrences(of: "{name}", with: name)
+    let (open, close) = rtf ? ("\\{", "\\}") : ("{", "}")
+    return s.replacingOccurrences(of: open + "date" + close, with: date)
+        .replacingOccurrences(of: open + "time" + close, with: time)
+        .replacingOccurrences(of: open + "name" + close, with: rtf ? rtfEscaped(name) : name)
+}
+
+// Текст для вставки в RTF: \ { } экранируем, не-ASCII — кодом \uN в своей группе ({\uc0\uN }),
+// чтобы настройка \uc0 не задела остальной документ
+func rtfEscaped(_ s: String) -> String {
+    s.utf16.map { u -> String in
+        switch u {
+        case 0x5C: return "\\\\"
+        case 0x7B: return "\\{"
+        case 0x7D: return "\\}"
+        case 0..<0x80: return String(UnicodeScalar(UInt8(u)))
+        default: return "{\\uc0\\u\(Int16(bitPattern: u)) }"
+        }
+    }.joined()
 }
 
 // Файлы шаблона крупнее этого копируются как есть, без подстановки переменных
 let maxFillSize = 1 << 20
 
 // Содержимое файла-шаблона: текст в utf-8 (без нулевых байтов) подставляем, остальное — как есть
-func fillData(_ data: Data, name: String, now: Date = Date()) -> Data {
+func fillData(_ data: Data, name: String, now: Date = Date(), rtf: Bool = false) -> Data {
     guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { return data }
-    return Data(fillVars(text, name: name, now: now).utf8)
+    return Data(fillVars(text, name: name, now: now, rtf: rtf).utf8)
 }
 
 // Шаблоны в папке: папки и файлы с расширением, по имени. Ссылка (symlink) на файл или папку — тоже шаблон:
@@ -653,7 +669,7 @@ private func copyTemplateItem(from src: URL, to dst: URL, name: String, now: Dat
         // переменные — только в небольших файлах: шаблон с {date} — это текст, а большой файл незачем читать в память
         guard ((try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) <= maxFillSize else { return }
         let data = try Data(contentsOf: dst)
-        let filled = fillData(data, name: name, now: now)
+        let filled = fillData(data, name: name, now: now, rtf: dst.pathExtension.lowercased() == "rtf")
         if filled != data { try filled.write(to: dst) } // запись поверх сохраняет права файла
     }
 }
