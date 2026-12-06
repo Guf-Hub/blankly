@@ -333,9 +333,10 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         menu.popUp(positioning: nil, at: menuPoint(for: menu.size), in: nil)
     }
 
-    // Свои шаблоны — те, что есть чем открыть (папки — всегда)
+    // Свои шаблоны — те, что есть чем открыть (папки — всегда). Программу спрашиваем по самому файлу:
+    // по одному расширению macOS не находит программу для пакетов (.rtfd), их тип — не «файл с данными»
     func addTemplateItems(to menu: NSMenu) {
-        let mine = userTemplates().filter { isFolder($0) || FormatList.app(for: $0.pathExtension) != nil }
+        let mine = userTemplates().filter { isFolder($0) || NSWorkspace.shared.urlForApplication(toOpen: $0) != nil }
         if !mine.isEmpty {
             menu.addItem(.separator())
             let h = NSMenuItem(title: L("myTemplates"), action: nil, keyEquivalent: "")
