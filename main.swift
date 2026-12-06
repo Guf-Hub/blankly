@@ -52,20 +52,19 @@ var formatKeys: [String: [Int]] {
 }
 // Порядок и скрытые форматы ("" — папка); нет ключей — как раньше (см. FormatPrefs)
 var formatOrder: [String] {
-    get { defaults.stringArray(forKey: FormatPrefs.orderKey) ?? [] }
+    get { FormatPrefs.stored(in: defaults).order }
     set { defaults.set(newValue, forKey: FormatPrefs.orderKey) }
 }
 // Скрытые на деле (с учётом скрытых по умолчанию); запись помнит и включённые из скрытых по умолчанию
 var hiddenFormats: [String] {
-    get { FormatPrefs.hidden(stored: defaults.stringArray(forKey: FormatPrefs.hiddenKey) ?? [],
-                             shown: defaults.stringArray(forKey: FormatPrefs.shownKey) ?? []) }
+    get { FormatPrefs.stored(in: defaults).hidden }
     set {
         defaults.set(newValue, forKey: FormatPrefs.hiddenKey)
         defaults.set(FormatList.hiddenByDefault.filter { !newValue.contains($0) }, forKey: FormatPrefs.shownKey)
     }
 }
 func menuFormats() -> (all: [(format: Format, group: Int)], shown: [(format: Format, group: Int)]) {
-    menuFormats(lang: lang, order: formatOrder, hidden: hiddenFormats, available: { $0.isEmpty || appFor($0) != nil })
+    menuFormats(lang: lang, order: formatOrder, hidden: hiddenFormats, available: { $0.isEmpty || FormatList.app(for: $0) != nil })
 }
 
 // Окна Sparkle (и другие системные) — на языке Blankly: выбран в настройках — он, не выбран — как в системе.
@@ -76,32 +75,6 @@ func applyLanguage() {
 }
 func L(_ k: String) -> String { L(k, lang) }
 func formatGroups() -> [[Format]] { formatGroups(lang: lang) }
-
-// Программа, которая откроет такой файл (Office, LibreOffice, iWork, TextEdit, редактор кода…)
-func appFor(_ ext: String) -> URL? {
-    UTType(filenameExtension: ext).flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
-}
-
-// Встроенные файлы пустые; у html — заготовка HTML5, у rtf — заголовок, у скриптов и разметки — FormatList.starter.
-func starterText(_ ext: String) -> String {
-    // пустой RTF без заголовка TextEdit не откроет как документ с оформлением
-    if ext == "rtf" { return "{\\rtf1\\ansi\\ansicpg1252\\cocoartf2\n{\\fonttbl\\f0\\fswiss Helvetica;}\n\\f0\\fs24\n}\n" }
-    guard ext == "html" else { return FormatList.starter(ext) ?? "" }
-    return """
-    <!DOCTYPE html>
-    <html lang="\(lang)">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Document</title>
-    </head>
-    <body>
-
-    </body>
-    </html>
-
-    """
-}
 
 // Свои шаблоны: папки и файлы с расширением из этой папки (и ссылки на них) появляются в меню, новый файл — копия шаблона.
 // Файл, который на этом маке нечем открыть, в меню не попадает.
@@ -115,8 +88,6 @@ var userTemplatesDir: URL {
         else { defaults.set(newValue.path, forKey: "templatesDir") }
     }
 }
-
-func isFolder(_ url: URL) -> Bool { (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
 
 func userTemplates() -> [URL] { templateItems(in: userTemplatesDir) }
 
@@ -156,11 +127,10 @@ func create(ext: String, base: String, in dir: URL, template: URL? = nil) -> URL
         } else if let tpl = Bundle.main.url(forResource: "empty", withExtension: ext, subdirectory: "templates") {
             try fm.copyItem(at: tpl, to: url)
         } else {
-            try Data(starterText(ext).utf8).write(to: url, options: .withoutOverwriting)
-            if FormatList.executable.contains(ext) { try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+            try writeNewFile(Data(starterText(ext, lang: lang).utf8), to: url, executable: FormatList.executable.contains(ext))
         }
     } catch {
-        // недоделанную копию шаблона copyTemplate убрала сама
+        // недоделанное copyTemplate и writeNewFile убрали сами
         log.error("create .\(ext, privacy: .public) (template: \(template != nil, privacy: .public)) failed: \(why(error), privacy: .public)")
         return nil
     }
@@ -169,31 +139,6 @@ func create(ext: String, base: String, in dir: URL, template: URL? = nil) -> URL
 
 
 // MARK: - Сочетание клавиш
-
-let keyNames: [Int: String] = {
-    var m: [Int: String] = [:]
-    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".map(String.init)
-    let codes = [kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G, kVK_ANSI_H,
-                 kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L, kVK_ANSI_M, kVK_ANSI_N, kVK_ANSI_O, kVK_ANSI_P,
-                 kVK_ANSI_Q, kVK_ANSI_R, kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U, kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X,
-                 kVK_ANSI_Y, kVK_ANSI_Z, kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
-                 kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
-    for (k, v) in zip(codes, letters) { m[k] = v }
-    let fkeys = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12]
-    for (i, k) in fkeys.enumerated() { m[k] = "F\(i + 1)" }
-    m[kVK_Space] = "Space"; m[kVK_Return] = "↩"
-    return m
-}()
-
-func shortcutText(code: UInt32, mods: UInt32) -> String {
-    var s = ""
-    if mods & UInt32(controlKey) != 0 { s += "⌃" }
-    if mods & UInt32(optionKey) != 0 { s += "⌥" }
-    if mods & UInt32(shiftKey) != 0 { s += "⇧" }
-    if mods & UInt32(cmdKey) != 0 { s += "⌘" }
-    return s + (keyNames[Int(code)] ?? "#\(code)")
-}
-
 
 func shortcutConflict(code: UInt32, mods: UInt32, owner: String) -> String? {
     shortcutConflict(code: code, mods: mods, owner: owner, menu: (hotKeyCode, hotKeyMods), formatKeys: formatKeys,
@@ -313,27 +258,19 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         return false
     }
 
-    // Ссылка от расширения Finder: blankly://new?path=/папка[&ext=txt|folder]
-    // Без ext — полное меню Blankly, с ext — сразу спрашиваем имя.
+    // Ссылка от расширения Finder (разбор — parseLink): без ext — полное меню Blankly, с ext — сразу спрашиваем имя.
     func application(_ application: NSApplication, open urls: [URL]) {
         launchedByLink = true // приходит раньше applicationDidFinishLaunching: меню при запуске не нужно
-        for url in urls where url.scheme == "blankly" && url.host == "new" {
-            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            let path = items.first(where: { $0.name == "path" })?.value ?? ""
-            var isDir: ObjCBool = false
-            guard !path.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { continue }
-            let dir = URL(fileURLWithPath: path, isDirectory: true)
-            guard let raw = items.first(where: { $0.name == "ext" })?.value else { showMenu(in: dir); continue }
-            if raw == "clipboard" { // буфер читаем здесь: у расширения Finder в песочнице доступа к нему может не быть
-                aim(at: dir)
-                pasteFromClipboard()
-                continue
+        let known = formatGroups().joined().map(\.ext)
+        for url in urls {
+            switch parseLink(url, knownExts: known, isDir: { var d: ObjCBool = false
+                return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }) {
+            case .menu(let dir): showMenu(in: dir)
+            // буфер читаем здесь: у расширения Finder в песочнице доступа к нему может не быть
+            case .clipboard(let dir): aim(at: dir); pasteFromClipboard()
+            case .create(let dir, let ext): aim(at: dir); pick(ext: ext)
+            case nil: continue
             }
-            let ext = raw == "folder" ? "" : raw
-            // только известные форматы: ссылку может открыть кто угодно
-            guard ext.isEmpty || formatGroups().joined().contains(where: { $0.ext == ext }) else { continue }
-            aim(at: dir)
-            pick(ext: ext)
         }
     }
 
@@ -389,7 +326,17 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             showShortcut(of: f.ext, on: it)
             menu.addItem(it)
         }
-        let mine = userTemplates().filter { isFolder($0) || appFor($0.pathExtension) != nil }
+        addTemplateItems(to: menu)
+        addTailItems(to: menu)
+        NSApp.activate(ignoringOtherApps: true)
+        clickPoint = NSEvent.mouseLocation
+        menu.popUp(positioning: nil, at: menuPoint(for: menu.size), in: nil)
+    }
+
+    // Свои шаблоны — те, что есть чем открыть (папки — всегда). Программу спрашиваем по самому файлу:
+    // по одному расширению macOS не находит программу для пакетов (.rtfd), их тип — не «файл с данными»
+    func addTemplateItems(to menu: NSMenu) {
+        let mine = userTemplates().filter { isFolder($0) || NSWorkspace.shared.urlForApplication(toOpen: $0) != nil }
         if !mine.isEmpty {
             menu.addItem(.separator())
             let h = NSMenuItem(title: L("myTemplates"), action: nil, keyEquivalent: "")
@@ -402,6 +349,10 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
                 menu.addItem(it)
             }
         }
+    }
+
+    // Из буфера, настройки, обновления, выход
+    func addTailItems(to menu: NSMenu) {
         if Clipboard.hasContent(.general) {
             menu.addItem(.separator())
             let c = item(L("fromClip"), ext: "", icon: NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil))
@@ -417,24 +368,20 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         menu.addItem(u)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")) // ⌘Q — как в главном меню
+    }
 
-        NSApp.activate(ignoringOtherApps: true)
-        // Меню целиком на экране: у нижнего/правого края сдвигаем вверх/влево.
-        clickPoint = NSEvent.mouseLocation
-        var at = clickPoint
-        if let screen = NSScreen.screens.first(where: { NSMouseInRect(at, $0.frame, false) }) ?? NSScreen.main {
-            let vis = screen.visibleFrame
-            // Dock, который прячется сам, в visibleFrame не учтён — оставляем ему место, чтобы меню не легло на него
-            var bottom = vis.minY
-            let dock = UserDefaults(suiteName: "com.apple.dock")
-            if dock?.bool(forKey: "autohide") == true, (dock?.string(forKey: "orientation") ?? "bottom") == "bottom" {
-                let tile = dock?.double(forKey: "tilesize") ?? 0
-                bottom = max(bottom, screen.frame.minY + (tile > 0 ? tile : 48) + 24)
-            }
-            at.y = min(max(at.y, bottom + menu.size.height), vis.maxY)
-            at.x = max(min(at.x, vis.maxX - menu.size.width), vis.minX)
+    // Точка у курсора, где меню целиком на экране (расчёт — menuOrigin)
+    func menuPoint(for size: NSSize) -> NSPoint {
+        let at = clickPoint
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(at, $0.frame, false) }) ?? NSScreen.main else { return at }
+        // Dock, который прячется сам, в visibleFrame не учтён — оставляем ему место, чтобы меню не легло на него
+        var reserve: CGFloat = 0
+        let dock = UserDefaults(suiteName: "com.apple.dock")
+        if dock?.bool(forKey: "autohide") == true, (dock?.string(forKey: "orientation") ?? "bottom") == "bottom" {
+            let tile = dock?.double(forKey: "tilesize") ?? 0
+            reserve = (tile > 0 ? tile : 48) + 24
         }
-        menu.popUp(positioning: nil, at: at, in: nil)
+        return menuOrigin(at: at, menu: size, screen: screen.frame, visible: screen.visibleFrame, dockReserve: reserve)
     }
 
     func item(_ title: String, ext: String, icon: NSImage?) -> NSMenuItem {
@@ -449,14 +396,8 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
     func showShortcut(of ext: String, on it: NSMenuItem) {
         guard let k = formatKeys[ext], k.count == 2, let key = keyNames[k[0]], key.count == 1,
               key.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) }) else { return }
-        let m = UInt32(k[1])
-        var flags: NSEvent.ModifierFlags = []
-        if m & UInt32(controlKey) != 0 { flags.insert(.control) }
-        if m & UInt32(optionKey) != 0 { flags.insert(.option) }
-        if m & UInt32(shiftKey) != 0 { flags.insert(.shift) }
-        if m & UInt32(cmdKey) != 0 { flags.insert(.command) }
         it.keyEquivalent = key.lowercased()
-        it.keyEquivalentModifierMask = flags
+        it.keyEquivalentModifierMask = eventFlags(carbon: UInt32(k[1]))
     }
 
     func name(of dir: URL) -> String { isDesktop(dir) ? L("desktop") : dir.lastPathComponent }
@@ -524,7 +465,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         targetDir = dir; clickPoint = point
         let url = freeURL(in: dir, base: base, ext: clip.ext)
         do {
-            try clip.data.write(to: url, options: .withoutOverwriting)
+            try writeNewFile(clip.data, to: url)
             reveal(url)
         } catch {
             log.error("paste .\(clip.ext, privacy: .public) failed: \(why(error), privacy: .public)")
@@ -962,8 +903,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
             x.target = self; x.action = #selector(clearFormatKey(_:))
             cell.addSubview(b); cell.addSubview(x)
             fmtButtons[f.ext] = b
-            if let k = formatKeys[f.ext], k.count == 2 { b.title = shortcutText(code: UInt32(k[0]), mods: UInt32(k[1])) }
-            else { b.title = "—" }
+            b.title = shortcutTitle(formatKeys[f.ext])
             return cell
         case "open":
             return f.ext.isEmpty ? NSView() : openPopup(for: f)
@@ -1062,9 +1002,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
                    dropOperation: NSTableView.DropOperation) -> Bool {
         guard let s = info.draggingPasteboard.string(forType: fmtDragType), let from = Int(s), from < fmtRows.count else { return false }
         if recording != nil { finish(nil) }
-        var rows = fmtRows
-        let moved = rows.remove(at: from)
-        rows.insert(moved, at: row > from ? row - 1 : row)
+        let rows = movingRow(fmtRows, from: from, to: row)
         fmtRows = rows
         formatOrder = rows.map { $0.format.ext }
         tableView.reloadData()
@@ -1073,10 +1011,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
 
     func refreshFormatKeys() {
         let keys = formatKeys
-        for (ext, b) in fmtButtons {
-            if let k = keys[ext], k.count == 2 { b.title = shortcutText(code: UInt32(k[0]), mods: UInt32(k[1])) }
-            else { b.title = "—" }
-        }
+        for (ext, b) in fmtButtons { b.title = shortcutTitle(keys[ext]) }
     }
 
     @objc func clearFormatKey(_ sender: NSButton) {

@@ -499,12 +499,10 @@ func formatGroups(lang: String) -> [[Format]] {
 // available — есть ли чем открыть; hidden/order — из настроек (FormatPrefs).
 func menuFormats(lang: String, order: [String], hidden: [String], available: (String) -> Bool)
     -> (all: [(format: Format, group: Int)], shown: [(format: Format, group: Int)]) {
-    var items: [(format: Format, group: Int)] = [(Format(ext: "", title: L("folder", lang)), 0)]
-    for (i, g) in formatGroups(lang: lang).enumerated() { items += g.map { ($0, i + 1) } }
-    items = items.filter { available($0.format.ext) }
-    let r = FormatPrefs.apply(items.map { $0.format.ext }, order: order, hidden: hidden)
-    func pick(_ exts: [String]) -> [(format: Format, group: Int)] { exts.compactMap { e in items.first { $0.format.ext == e } } }
-    return (pick(r.ordered), pick(r.shown))
+    let r = FormatPrefs.menuItems(groups: FormatList.groups(text: L("text", lang)), folder: L("folder", lang),
+                                  order: order, hidden: hidden, available: available)
+    func wrap(_ items: [FormatPrefs.Item]) -> [(format: Format, group: Int)] { items.map { (Format(ext: $0.ext, title: $0.title), $0.group) } }
+    return (wrap(r.ordered), wrap(r.shown))
 }
 
 // Название формата для подсказок: "" — папка
@@ -512,7 +510,49 @@ func formatTitle(_ ext: String, lang: String) -> String {
     ext.isEmpty ? L("folder", lang) : formatGroups(lang: lang).joined().first(where: { $0.ext == ext })?.title ?? ext
 }
 
+// Встроенные файлы пустые; у html — заготовка HTML5, у rtf — заголовок, у скриптов и разметки — FormatList.starter.
+func starterText(_ ext: String, lang: String) -> String {
+    // пустой RTF без заголовка TextEdit не откроет как документ с оформлением
+    if ext == "rtf" { return "{\\rtf1\\ansi\\ansicpg1252\\cocoartf2\n{\\fonttbl\\f0\\fswiss Helvetica;}\n\\f0\\fs24\n}\n" }
+    guard ext == "html" else { return FormatList.starter(ext) ?? "" }
+    return """
+    <!DOCTYPE html>
+    <html lang="\(lang)">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Document</title>
+    </head>
+    <body>
+
+    </body>
+    </html>
+
+    """
+}
+
 // MARK: - Имена
+
+// Обычная папка. Пакет (.rtfd и т. п. — папка, которую Finder показывает файлом) — не папка:
+// у него есть расширение и программа, которая его открывает
+func isFolder(_ url: URL) -> Bool {
+    let r = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+    return r?.isDirectory == true && r?.isPackage != true
+}
+
+// Новый файл с данными. Не вышло — недописанное (например, при полном диске) убираем;
+// занятое имя не трогаем: там чужой файл.
+func writeNewFile(_ data: Data, to url: URL, executable: Bool = false) throws {
+    do {
+        try data.write(to: url, options: .withoutOverwriting)
+        if executable { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+    } catch let e as CocoaError where e.code == .fileWriteFileExists {
+        throw e
+    } catch {
+        try? FileManager.default.removeItem(at: url)
+        throw error
+    }
+}
 
 // Свободное имя: «Имя.ext», «Имя 1.ext», … (ext пустой — для папки)
 func freeURL(in dir: URL, base: String, ext: String) -> URL {
@@ -540,23 +580,42 @@ func cleanBase(_ typed: String, ext: String, fallback: String) -> String {
 
 // MARK: - Шаблоны: переменные
 
-// {date} → 2026-11-05, {time} → 14-30, {name} → введённое имя
-func fillVars(_ s: String, name: String, now: Date = Date()) -> String {
+// {date} → 2026-11-05, {time} → 14-30, {name} → введённое имя.
+// rtf — текст RTF: там скобки записаны как \{date\}, а имя должно быть в кодах RTF (rtfEscaped).
+func fillVars(_ s: String, name: String, now: Date = Date(), rtf: Bool = false) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
     f.dateFormat = "yyyy-MM-dd"
     let date = f.string(from: now)
     f.dateFormat = "HH-mm"
     let time = f.string(from: now)
-    return s.replacingOccurrences(of: "{date}", with: date)
-        .replacingOccurrences(of: "{time}", with: time)
-        .replacingOccurrences(of: "{name}", with: name)
+    let (open, close) = rtf ? ("\\{", "\\}") : ("{", "}")
+    return s.replacingOccurrences(of: open + "date" + close, with: date)
+        .replacingOccurrences(of: open + "time" + close, with: time)
+        .replacingOccurrences(of: open + "name" + close, with: rtf ? rtfEscaped(name) : name)
 }
 
+// Текст для вставки в RTF: \ { } экранируем, не-ASCII — кодом \uN в своей группе ({\uc0\uN }),
+// чтобы настройка \uc0 не задела остальной документ
+func rtfEscaped(_ s: String) -> String {
+    s.utf16.map { u -> String in
+        switch u {
+        case 0x5C: return "\\\\"
+        case 0x7B: return "\\{"
+        case 0x7D: return "\\}"
+        case 0..<0x80: return String(UnicodeScalar(UInt8(u)))
+        default: return "{\\uc0\\u\(Int16(bitPattern: u)) }"
+        }
+    }.joined()
+}
+
+// Файлы шаблона крупнее этого копируются как есть, без подстановки переменных
+let maxFillSize = 1 << 20
+
 // Содержимое файла-шаблона: текст в utf-8 (без нулевых байтов) подставляем, остальное — как есть
-func fillData(_ data: Data, name: String, now: Date = Date()) -> Data {
+func fillData(_ data: Data, name: String, now: Date = Date(), rtf: Bool = false) -> Data {
     guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { return data }
-    return Data(fillVars(text, name: name, now: now).utf8)
+    return Data(fillVars(text, name: name, now: now, rtf: rtf).utf8)
 }
 
 // Шаблоны в папке: папки и файлы с расширением, по имени. Ссылка (symlink) на файл или папку — тоже шаблон:
@@ -607,8 +666,10 @@ private func copyTemplateItem(from src: URL, to dst: URL, name: String, now: Dat
     } else {
         try fm.copyItem(at: src, to: dst)
         started = true
+        // переменные — только в небольших файлах: шаблон с {date} — это текст, а большой файл незачем читать в память
+        guard ((try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) <= maxFillSize else { return }
         let data = try Data(contentsOf: dst)
-        let filled = fillData(data, name: name, now: now)
+        let filled = fillData(data, name: name, now: now, rtf: dst.pathExtension.lowercased() == "rtf")
         if filled != data { try filled.write(to: dst) } // запись поверх сохраняет права файла
     }
 }
@@ -616,6 +677,46 @@ private func copyTemplateItem(from src: URL, to dst: URL, name: String, now: Dat
 // Строка внутри "…" в AppleScript: экранируем \ и "
 func appleScriptQuoted(_ s: String) -> String {
     s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+}
+
+// MARK: - Ссылка от расширения Finder
+
+enum LinkAction: Equatable {
+    case menu(URL)                   // полное меню Blankly для папки
+    case clipboard(URL)              // вставить буфер
+    case create(URL, ext: String)    // сразу окно имени; ext "" — папка
+}
+
+// blankly://new?path=/папка[&ext=txt|folder|clipboard]. nil — чужая ссылка, нет такой папки или формат неизвестен:
+// ссылку может открыть кто угодно, поэтому только известные форматы. isDir — есть ли такая папка.
+func parseLink(_ url: URL, knownExts: [String], isDir: (String) -> Bool) -> LinkAction? {
+    guard url.scheme == "blankly", url.host == "new" else { return nil }
+    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    let path = items.first(where: { $0.name == "path" })?.value ?? ""
+    guard !path.isEmpty, isDir(path) else { return nil }
+    let dir = URL(fileURLWithPath: path, isDirectory: true)
+    guard let raw = items.first(where: { $0.name == "ext" })?.value else { return .menu(dir) }
+    if raw == "clipboard" { return .clipboard(dir) }
+    let ext = raw == "folder" ? "" : raw
+    return ext.isEmpty || knownExts.contains(ext) ? .create(dir, ext: ext) : nil
+}
+
+// MARK: - Меню и таблицы
+
+// Где открыть меню, чтобы оно целиком было на экране: у нижнего/правого края сдвигаем вверх/влево.
+// dockReserve — сколько места снизу экрана оставить Доку, который прячется сам (в visibleFrame он не учтён); 0 — не нужно.
+func menuOrigin(at p: NSPoint, menu size: NSSize, screen: NSRect, visible vis: NSRect, dockReserve: CGFloat) -> NSPoint {
+    let bottom = dockReserve > 0 ? max(vis.minY, screen.minY + dockReserve) : vis.minY
+    return NSPoint(x: max(min(p.x, vis.maxX - size.width), vis.minX),
+                   y: min(max(p.y, bottom + size.height), vis.maxY))
+}
+
+// Перетаскивание строки таблицы: строка from встаёт над строкой to (to — как у NSTableView, от 0 до count)
+func movingRow<T>(_ rows: [T], from: Int, to: Int) -> [T] {
+    var r = rows
+    let item = r.remove(at: from)
+    r.insert(item, at: to > from ? to - 1 : to)
+    return r
 }
 
 // MARK: - Буфер обмена
@@ -632,13 +733,43 @@ func clipboardExt(text: String) -> String {
 
 // MARK: - Сочетания клавиш
 
+// Модификаторы в порядке, в котором macOS их пишет: Carbon (сочетания) ↔ NSEvent (меню) ↔ значок
+let modifierTable: [(carbon: UInt32, flag: NSEvent.ModifierFlags, symbol: String)] = [
+    (UInt32(controlKey), .control, "⌃"), (UInt32(optionKey), .option, "⌥"),
+    (UInt32(shiftKey), .shift, "⇧"), (UInt32(cmdKey), .command, "⌘"),
+]
+
 func carbonMods(_ f: NSEvent.ModifierFlags) -> UInt32 {
-    var m: UInt32 = 0
-    if f.contains(.control) { m |= UInt32(controlKey) }
-    if f.contains(.option) { m |= UInt32(optionKey) }
-    if f.contains(.shift) { m |= UInt32(shiftKey) }
-    if f.contains(.command) { m |= UInt32(cmdKey) }
+    modifierTable.reduce(0) { f.contains($1.flag) ? $0 | $1.carbon : $0 }
+}
+
+func eventFlags(carbon m: UInt32) -> NSEvent.ModifierFlags {
+    NSEvent.ModifierFlags(modifierTable.filter { m & $0.carbon != 0 }.map(\.flag))
+}
+
+let keyNames: [Int: String] = {
+    var m: [Int: String] = [:]
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".map(String.init)
+    let codes = [kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G, kVK_ANSI_H,
+                 kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L, kVK_ANSI_M, kVK_ANSI_N, kVK_ANSI_O, kVK_ANSI_P,
+                 kVK_ANSI_Q, kVK_ANSI_R, kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U, kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X,
+                 kVK_ANSI_Y, kVK_ANSI_Z, kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
+                 kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+    for (k, v) in zip(codes, letters) { m[k] = v }
+    let fkeys = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12]
+    for (i, k) in fkeys.enumerated() { m[k] = "F\(i + 1)" }
+    m[kVK_Space] = "Space"; m[kVK_Return] = "↩"
     return m
+}()
+
+func shortcutText(code: UInt32, mods: UInt32) -> String {
+    modifierTable.filter { mods & $0.carbon != 0 }.map(\.symbol).joined() + (keyNames[Int(code)] ?? "#\(code)")
+}
+
+// Заголовок кнопки сочетания формата: [код клавиши, модификаторы] или «—», если не задано
+func shortcutTitle(_ k: [Int]?) -> String {
+    guard let k, k.count == 2 else { return "—" }
+    return shortcutText(code: UInt32(k[0]), mods: UInt32(k[1]))
 }
 
 // Включённое сочетание macOS из «Клавиатура → Сочетания клавиш» (скриншоты, Spotlight, язык ввода…).
