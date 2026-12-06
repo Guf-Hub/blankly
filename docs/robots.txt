@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://guf-hub.github.io/blankly/sitemap.xml

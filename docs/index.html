@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blankly — New File for Mac Finder: right-click → New Text Document</title>
+<meta name="description" content="Free open-source Mac app: create a new text file, Word, Excel, Markdown or folder right where you are. Right-click in Finder → New File, or press Control+Option+N. Like “New → Text Document” on Windows.">
+<link rel="canonical" href="https://guf-hub.github.io/blankly/">
+<link rel="alternate" hreflang="en" href="https://guf-hub.github.io/blankly/">
+<link rel="alternate" hreflang="ru" href="https://guf-hub.github.io/blankly/ru/">
+<link rel="alternate" hreflang="x-default" href="https://guf-hub.github.io/blankly/">
+<link rel="icon" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Blankly — New File for Mac Finder">
+<meta property="og:description" content="Right-click in Finder → New File, or Control+Option+N. Text, Word, Excel, Markdown, folders and your own templates. Free and open source.">
+<meta property="og:url" content="https://guf-hub.github.io/blankly/">
+<meta property="og:image" content="https://guf-hub.github.io/blankly/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Blankly",
+  "description": "Create a new file or folder right where you are on macOS: right-click in Finder → New File, or press Control+Option+N.",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "macOS 13 or later",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "downloadUrl": "https://github.com/Guf-Hub/blankly/releases/latest/download/Blankly.dmg",
+  "url": "https://guf-hub.github.io/blankly/",
+  "image": "https://guf-hub.github.io/blankly/icon.png",
+  "license": "https://opensource.org/licenses/MIT"
+}
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <img src="icon.png" width="96" height="96" alt="">
+  <h1>Blankly</h1>
+  <p class="lead">“New → Text Document” for the Mac.</p>
+  <p>Right-click in Finder → New File, or press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>N</kbd>. Pick a format, type a name.</p>
+  <p class="cta">
+    <a class="button" href="https://github.com/Guf-Hub/blankly/releases/latest/download/Blankly.dmg">Download for macOS</a>
+    <a href="https://github.com/Guf-Hub/blankly">Source on GitHub</a>
+  </p>
+  <p class="small">Free, MIT. macOS 13+, Apple Silicon and Intel. <a href="ru/" hreflang="ru">Русский</a></p>
+</header>
+
+<main>
+  <img class="demo" src="demo.gif" width="600" height="660" alt="Blankly creating a text file and a folder on the Desktop">
+
+  <h2>Features</h2>
+  <ul>
+    <li>In Finder the file goes into the open folder. In other apps — onto the Desktop, under the cursor.</li>
+    <li>Formats: txt, rtf, md, json, csv, html, py, docx, xlsx, pptx, Pages, Numbers, Keynote, LibreOffice, and code files (sh, js, css, yaml, swift and others). Formats your Mac can't open are hidden.</li>
+    <li>Word, Excel, Pages and LibreOffice files are valid empty documents. Scripts get a <code>#!</code> line and are executable.</li>
+    <li>Your own templates: any file or folder in the templates folder appears in the menu. <code>{date}</code>, <code>{time}</code> and <code>{name}</code> are replaced.</li>
+    <li>Text or an image from the clipboard can be saved as a file.</li>
+    <li>A separate shortcut for any format, without the menu.</li>
+    <li>Updates through Sparkle. No analytics. 7 languages.</li>
+  </ul>
+
+  <h2>Install</h2>
+  <p>Download <a href="https://github.com/Guf-Hub/blankly/releases/latest/download/Blankly.dmg">Blankly.dmg</a>, open it and drag Blankly to Applications. Or with Homebrew:</p>
+  <pre><code>brew install --cask guf-hub/tap/blankly</code></pre>
+  <p>Blankly is not notarized by Apple yet, so on first launch macOS says it could not verify the app. Click <b>Done</b>, then System Settings → Privacy &amp; Security → <b>Open Anyway</b>. Step-by-step: <a href="https://github.com/Guf-Hub/blankly#install">Install</a>.</p>
+
+  <h2>FAQ</h2>
+  <h3>How do I create a new text file on a Mac?</h3>
+  <p>Finder can't do it. With Blankly: right-click in a Finder window → New File → Text (.txt), or Control + Option + N.</p>
+  <h3>Is it free?</h3>
+  <p>Yes, MIT license. <a href="https://github.com/Guf-Hub/blankly#support">Donations</a> are welcome.</p>
+  <h3>Does it work in iCloud Drive?</h3>
+  <p>macOS doesn't show app items in the right-click menu there. Use the Finder toolbar button or Control + Option + N.</p>
+</main>
+
+<footer>
+  <a href="https://github.com/Guf-Hub/blankly">GitHub</a> · <a href="https://github.com/Guf-Hub/blankly/releases">Releases</a> · <a href="https://github.com/Guf-Hub/blankly/issues">Report a problem</a>
+</footer>
+</body>
+</html>
