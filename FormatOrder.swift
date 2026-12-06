@@ -15,6 +15,26 @@ enum FormatPrefs {
         stored + FormatList.hiddenByDefault.filter { !stored.contains($0) && !shown.contains($0) }
     }
 
+    // Порядок и скрытые из настроек Blankly; d — defaults «app.blankly» (у расширения Finder — через suiteName)
+    static func stored(in d: UserDefaults?) -> (order: [String], hidden: [String]) {
+        (d?.stringArray(forKey: orderKey) ?? [],
+         hidden(stored: d?.stringArray(forKey: hiddenKey) ?? [], shown: d?.stringArray(forKey: shownKey) ?? []))
+    }
+
+    typealias Item = (ext: String, title: String, group: Int)
+
+    // Пункты меню форматов — одни для меню Blankly и меню Finder: папка ("", группа 0) и форматы с номером группы
+    // (группы дают разделители), без тех, что нечем открыть (available). ordered — все в порядке из настроек, shown — без скрытых.
+    static func menuItems(groups: [[(ext: String, title: String)]], folder: String, order: [String], hidden: [String],
+                          available: (String) -> Bool) -> (ordered: [Item], shown: [Item]) {
+        var items: [Item] = [("", folder, 0)]
+        for (i, g) in groups.enumerated() { items += g.map { ($0.ext, $0.title, i + 1) } }
+        items = items.filter { available($0.ext) }
+        let r = apply(items.map(\.ext), order: order, hidden: hidden)
+        func pick(_ exts: [String]) -> [Item] { exts.compactMap { e in items.first { $0.ext == e } } }
+        return (pick(r.ordered), pick(r.shown))
+    }
+
     // exts — доступные форматы в порядке по умолчанию.
     // ordered — все они в сохранённом порядке; новый формат, которого там нет (появился в новой версии),
     // встаёт сразу за своим соседом по умолчанию (RTF — за «Текстом»), а не в конец;

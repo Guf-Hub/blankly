@@ -12,6 +12,7 @@ testDefaultHidden()
 testCreation()
 testTemplateLinksAndFormatList()
 testReviewFixes()
+testReviewRest()
 testTemplates(dir: templatesDir)
 
 print(failures == 0 ? "OK: \(checks) проверок" : "FAILED: \(failures) из \(checks)")

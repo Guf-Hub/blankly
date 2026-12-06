@@ -1,6 +1,7 @@
 // Встроенные форматы по группам (группы дают разделители в меню). Один список на приложение и расширение Finder:
 // файл без глобальных let, поэтому его можно компилировать и в расширение (см. FormatOrder.swift).
-import Foundation
+import AppKit
+import UniformTypeIdentifiers
 
 enum FormatList {
     // text — переведённое слово «Текст»
@@ -13,6 +14,11 @@ enum FormatList {
          [("sh", "Shell (.sh)"), ("rb", "Ruby (.rb)"), ("php", "PHP (.php)"), ("js", "JavaScript (.js)"),
           ("css", "CSS (.css)"), ("xml", "XML (.xml)"), ("yaml", "YAML (.yaml)"), ("swift", "Swift (.swift)"),
           ("tex", "LaTeX (.tex)")]]
+    }
+
+    // Программа, которая откроет такой файл (Office, LibreOffice, iWork, TextEdit, редактор кода…); nil — нечем
+    static func app(for ext: String) -> URL? {
+        UTType(filenameExtension: ext).flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
     }
 
     // Скрыты, пока их не включат в окне «Форматы»: меню по умолчанию остаётся коротким
