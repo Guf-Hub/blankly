@@ -15,6 +15,13 @@ let translations: [String: [String: String]] = [
         "folder": "New Folder",
         "settings": "Settings…",
         "quit": "Quit",
+        "closeWin": "Close Window",
+        "edit": "Edit",
+        "undo": "Undo",
+        "cut": "Cut",
+        "copy": "Copy",
+        "paste": "Paste",
+        "selectAll": "Select All",
         "text": "Text",
         "askFolder": "Name of the new folder",
         "askFile": "Name of the new file",
@@ -26,7 +33,7 @@ let translations: [String: [String: String]] = [
         "winTitle": "Blankly — Settings",
         "hotkey": "Shortcut:",
         "press": "Press shortcut…",
-        "needMod": "Use ⌘, ⌃ or ⌥",
+        "needMod": "Use ⌃ or ⌥",
         "busy": "Shortcut is used by another app",
         "language": "Language:",
         "fmtKeys": "Formats:",
@@ -75,6 +82,13 @@ let translations: [String: [String: String]] = [
         "folder": "Новая папка",
         "settings": "Настройки…",
         "quit": "Выйти",
+        "closeWin": "Закрыть окно",
+        "edit": "Правка",
+        "undo": "Отменить",
+        "cut": "Вырезать",
+        "copy": "Скопировать",
+        "paste": "Вставить",
+        "selectAll": "Выбрать все",
         "text": "Текст",
         "askFolder": "Имя новой папки",
         "askFile": "Имя нового файла",
@@ -86,7 +100,7 @@ let translations: [String: [String: String]] = [
         "winTitle": "Blankly — настройки",
         "hotkey": "Сочетание клавиш:",
         "press": "Нажмите сочетание…",
-        "needMod": "Нужна клавиша ⌘, ⌃ или ⌥",
+        "needMod": "Нужна клавиша ⌃ или ⌥",
         "busy": "Сочетание занято другой программой",
         "language": "Язык:",
         "fmtKeys": "Форматы:",
@@ -135,6 +149,13 @@ let translations: [String: [String: String]] = [
         "folder": "Neuer Ordner",
         "settings": "Einstellungen …",
         "quit": "Beenden",
+        "closeWin": "Fenster schließen",
+        "edit": "Bearbeiten",
+        "undo": "Widerrufen",
+        "cut": "Ausschneiden",
+        "copy": "Kopieren",
+        "paste": "Einfügen",
+        "selectAll": "Alles auswählen",
         "text": "Text",
         "askFolder": "Name des neuen Ordners",
         "askFile": "Name der neuen Datei",
@@ -146,7 +167,7 @@ let translations: [String: [String: String]] = [
         "winTitle": "Blankly — Einstellungen",
         "hotkey": "Tastenkürzel:",
         "press": "Tastenkürzel drücken …",
-        "needMod": "⌘, ⌃ oder ⌥ verwenden",
+        "needMod": "⌃ oder ⌥ verwenden",
         "busy": "Tastenkürzel wird von einem anderen Programm verwendet",
         "language": "Sprache:",
         "fmtKeys": "Formate:",
@@ -195,6 +216,13 @@ let translations: [String: [String: String]] = [
         "folder": "Nouveau dossier",
         "settings": "Réglages…",
         "quit": "Quitter",
+        "closeWin": "Fermer la fenêtre",
+        "edit": "Édition",
+        "undo": "Annuler",
+        "cut": "Couper",
+        "copy": "Copier",
+        "paste": "Coller",
+        "selectAll": "Tout sélectionner",
         "text": "Texte",
         "askFolder": "Nom du nouveau dossier",
         "askFile": "Nom du nouveau fichier",
@@ -206,7 +234,7 @@ let translations: [String: [String: String]] = [
         "winTitle": "Blankly — Réglages",
         "hotkey": "Raccourci :",
         "press": "Appuyez sur un raccourci…",
-        "needMod": "Utilisez ⌘, ⌃ ou ⌥",
+        "needMod": "Utilisez ⌃ ou ⌥",
         "busy": "Raccourci utilisé par une autre app",
         "language": "Langue :",
         "fmtKeys": "Formats :",
@@ -255,6 +283,13 @@ let translations: [String: [String: String]] = [
         "folder": "Nueva carpeta",
         "settings": "Ajustes…",
         "quit": "Salir",
+        "closeWin": "Cerrar ventana",
+        "edit": "Edición",
+        "undo": "Deshacer",
+        "cut": "Cortar",
+        "copy": "Copiar",
+        "paste": "Pegar",
+        "selectAll": "Seleccionar todo",
         "text": "Texto",
         "askFolder": "Nombre de la nueva carpeta",
         "askFile": "Nombre del nuevo archivo",
@@ -266,7 +301,7 @@ let translations: [String: [String: String]] = [
         "winTitle": "Blankly — Ajustes",
         "hotkey": "Atajo:",
         "press": "Pulsa un atajo…",
-        "needMod": "Usa ⌘, ⌃ o ⌥",
+        "needMod": "Usa ⌃ o ⌥",
         "busy": "Atajo en uso por otra app",
         "language": "Idioma:",
         "fmtKeys": "Formatos:",
@@ -315,6 +350,13 @@ let translations: [String: [String: String]] = [
         "folder": "新建文件夹",
         "settings": "设置…",
         "quit": "退出",
+        "closeWin": "关闭窗口",
+        "edit": "编辑",
+        "undo": "撤销",
+        "cut": "剪切",
+        "copy": "拷贝",
+        "paste": "粘贴",
+        "selectAll": "全选",
         "text": "文本",
         "askFolder": "新文件夹的名称",
         "askFile": "新文件的名称",
@@ -326,7 +368,7 @@ let translations: [String: [String: String]] = [
         "winTitle": "Blankly — 设置",
         "hotkey": "快捷键：",
         "press": "请按下快捷键…",
-        "needMod": "请使用 ⌘、⌃ 或 ⌥",
+        "needMod": "请使用 ⌃ 或 ⌥",
         "busy": "快捷键已被其他 App 占用",
         "language": "语言：",
         "fmtKeys": "格式：",
@@ -375,6 +417,13 @@ let translations: [String: [String: String]] = [
         "folder": "新規フォルダ",
         "settings": "設定…",
         "quit": "終了",
+        "closeWin": "ウインドウを閉じる",
+        "edit": "編集",
+        "undo": "取り消す",
+        "cut": "カット",
+        "copy": "コピー",
+        "paste": "ペースト",
+        "selectAll": "すべてを選択",
         "text": "テキスト",
         "askFolder": "新規フォルダの名前",
         "askFile": "新規ファイルの名前",
@@ -386,7 +435,7 @@ let translations: [String: [String: String]] = [
         "winTitle": "Blankly — 設定",
         "hotkey": "ショートカット:",
         "press": "ショートカットを押してください…",
-        "needMod": "⌘、⌃、⌥ のいずれかを使用してください",
+        "needMod": "⌃ または ⌥ を使用してください",
         "busy": "ショートカットは別のアプリで使用されています",
         "language": "言語:",
         "fmtKeys": "フォーマット:",
@@ -477,6 +526,18 @@ func freeURL(in dir: URL, base: String, ext: String) -> URL {
     return url
 }
 
+// Имя из поля ввода → безопасное имя файла без расширения
+func cleanBase(_ typed: String, ext: String, fallback: String) -> String {
+    var s = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !ext.isEmpty, s.lowercased().hasSuffix("." + ext) {
+        // «Заметки .txt» → «Заметки», а не «Заметки »
+        s = String(s.dropLast(ext.count + 1)).trimmingCharacters(in: .whitespaces)
+    }
+    s = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+    while s.hasPrefix(".") { s.removeFirst() } // не делаем скрытые файлы
+    return s.isEmpty ? fallback : s
+}
+
 // MARK: - Шаблоны: переменные
 
 // {date} → 2026-11-05, {time} → 14-30, {name} → введённое имя
@@ -498,28 +559,63 @@ func fillData(_ data: Data, name: String, now: Date = Date()) -> Data {
     return Data(fillVars(text, name: name, now: now).utf8)
 }
 
-// Копия шаблона (файл или папка целиком) в dst; в папке подставляем и имена внутри
+// Шаблоны в папке: папки и файлы с расширением, по имени. Ссылка (symlink) на файл или папку — тоже шаблон:
+// в списке она уже раскрыта, поэтому копируется то, на что ссылается.
+func templateItems(in dir: URL) -> [URL] {
+    let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+    return items
+        .map { $0.resolvingSymlinksInPath() }
+        .filter {
+            let r = try? $0.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+            return r?.isDirectory == true || (r?.isRegularFile == true && !$0.pathExtension.isEmpty)
+        }
+        .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+}
+
+// Копия шаблона (файл или папка целиком) в dst; в папке подставляем и имена внутри.
+// Не вышло — недоделанную копию убираем. Если dst уже занят (успели создать между выбором имени и копией),
+// копия не начинается и чужое не трогаем.
 func copyTemplate(from src: URL, to dst: URL, name: String, now: Date = Date()) throws {
+    var started = false
+    do {
+        try copyTemplateItem(from: src, to: dst, name: name, now: now, started: &started)
+    } catch {
+        if started { try? FileManager.default.removeItem(at: dst) }
+        throw error
+    }
+}
+
+// started — dst создан нами: первая операция (создать папку или скопировать файл) прошла
+private func copyTemplateItem(from src: URL, to dst: URL, name: String, now: Date, started: inout Bool) throws {
     let fm = FileManager.default
     // символическую ссылку копируем как ссылку: не заходим в неё (петля) и не пишем через неё в чужой файл
     if (try? src.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
         try fm.copyItem(at: src, to: dst)
+        started = true
         return
     }
     var isDir: ObjCBool = false
     fm.fileExists(atPath: src.path, isDirectory: &isDir)
     if isDir.boolValue {
         try fm.createDirectory(at: dst, withIntermediateDirectories: false)
+        started = true
         for item in try fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil) where item.lastPathComponent != ".DS_Store" {
             let child = fillVars(item.lastPathComponent, name: name, now: now).replacingOccurrences(of: "/", with: "-")
-            try copyTemplate(from: item, to: dst.appendingPathComponent(child), name: name, now: now)
+            var inner = false // внутри своей папки: убирать будет верхний вызов
+            try copyTemplateItem(from: item, to: dst.appendingPathComponent(child), name: name, now: now, started: &inner)
         }
     } else {
         try fm.copyItem(at: src, to: dst)
+        started = true
         let data = try Data(contentsOf: dst)
         let filled = fillData(data, name: name, now: now)
         if filled != data { try filled.write(to: dst) } // запись поверх сохраняет права файла
     }
+}
+
+// Строка внутри "…" в AppleScript: экранируем \ и "
+func appleScriptQuoted(_ s: String) -> String {
+    s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
 }
 
 // MARK: - Буфер обмена
@@ -555,6 +651,15 @@ func systemShortcutTaken(code: UInt32, mods: UInt32, symbolic all: [String: Any]
         if UInt32(p[1]) == code && carbonMods(NSEvent.ModifierFlags(rawValue: UInt(p[2]))) == mods { return true }
     }
     return false
+}
+
+// Какой модификатор обязателен — ключ подсказки (nil — сочетание подходит).
+// Главному — ⌃ или ⌥: с одной ⌘ (или ⌘⇧) оно отняло бы у всех программ их команды — ⌘C, ⌘⇧N в Finder.
+// Формату — ⌃ и ⌥ вместе (см. shortcutConflict).
+func missingModifier(_ mods: UInt32, owner: String) -> String? {
+    let ctrlOpt = UInt32(controlKey | optionKey)
+    if owner == "main" { return mods & ctrlOpt == 0 ? "needMod" : nil }
+    return mods & ctrlOpt != ctrlOpt ? "needCtrlOpt" : nil
 }
 
 // Почему сочетание взять нельзя (nil — можно). owner — чьё сочетание меняем: "main" или расширение формата.

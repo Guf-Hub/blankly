@@ -92,10 +92,7 @@ final class FinderSync: FIFinderSync {
             menu.addItem(entry(it.title, tag: ext.isEmpty ? 0 : (Self.allExts.firstIndex(of: ext) ?? 0) + 1,
                                symbol: ext.isEmpty ? "folder" : nil))
         }
-        let pb = NSPasteboard.general
-        // то же условие, что у Blankly: непустой текст или картинка (данные картинки не читаем — только тип)
-        if pb.string(forType: .string).map({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-            ?? (pb.availableType(from: [.png, .tiff]) != nil) {
+        if Clipboard.hasContent(.general) {
             menu.addItem(.separator())
             menu.addItem(entry(Self.t("clipboard"), tag: -2, symbol: "doc.on.clipboard"))
         }
