@@ -3,7 +3,6 @@
 // а Blankly спрашивает имя и создаёт файл.
 import Cocoa
 import FinderSync
-import UniformTypeIdentifiers
 
 @objc(FinderSync)
 final class FinderSync: FIFinderSync {
@@ -76,21 +75,15 @@ final class FinderSync: FIFinderSync {
     // Группы дают разделители, как в главном меню.
     func formatsMenu() -> NSMenu {
         let menu = NSMenu()
-        let suite = UserDefaults(suiteName: "app.blankly")
-        var items: [(ext: String, title: String, group: Int)] = [("", Self.t("newFolder"), 0)]
-        for (i, g) in Self.formats.enumerated() { items += g.map { ($0.0, $0.1, i + 1) } }
-        items = items.filter { $0.ext.isEmpty || canOpen($0.ext) }
-        let r = FormatPrefs.apply(items.map { $0.ext },
-                                  order: suite?.stringArray(forKey: FormatPrefs.orderKey) ?? [],
-                                  hidden: FormatPrefs.hidden(stored: suite?.stringArray(forKey: FormatPrefs.hiddenKey) ?? [],
-                                                             shown: suite?.stringArray(forKey: FormatPrefs.shownKey) ?? []))
+        let prefs = FormatPrefs.stored(in: UserDefaults(suiteName: "app.blankly"))
+        let items = FormatPrefs.menuItems(groups: Self.formats, folder: Self.t("newFolder"), order: prefs.order, hidden: prefs.hidden,
+                                          available: { $0.isEmpty || FormatList.app(for: $0) != nil }).shown
         var last: Int?
-        for ext in r.shown {
-            guard let it = items.first(where: { $0.ext == ext }) else { continue }
+        for it in items {
             if let g = last, g != it.group { menu.addItem(.separator()) }
             last = it.group
-            menu.addItem(entry(it.title, tag: ext.isEmpty ? 0 : (Self.allExts.firstIndex(of: ext) ?? 0) + 1,
-                               symbol: ext.isEmpty ? "folder" : nil))
+            menu.addItem(entry(it.title, tag: it.ext.isEmpty ? 0 : (Self.allExts.firstIndex(of: it.ext) ?? 0) + 1,
+                               symbol: it.ext.isEmpty ? "folder" : nil))
         }
         if Clipboard.hasContent(.general) {
             menu.addItem(.separator())
@@ -108,10 +101,6 @@ final class FinderSync: FIFinderSync {
         return it
     }
 
-    func canOpen(_ ext: String) -> Bool {
-        UTType(filenameExtension: ext).flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) } != nil
-    }
-
     // Finder не перекрашивает значки в меню расширений под тему — красим сами.
     func themed(_ symbol: String) -> NSImage? {
         let dark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
@@ -124,14 +113,19 @@ final class FinderSync: FIFinderSync {
     // tag: 0 — папка, 1… — формат, -1 — полное меню Blankly (со своими шаблонами)
     @objc func pick(_ sender: NSMenuItem) {
         guard let dir = FIFinderSyncController.default().targetedURL() else { return }
-        var q = [URLQueryItem(name: "path", value: dir.path)]
-        if sender.tag == -2 { q.append(URLQueryItem(name: "ext", value: "clipboard")) }
-        if sender.tag == 0 { q.append(URLQueryItem(name: "ext", value: "folder")) }
-        if sender.tag > 0, sender.tag <= Self.allExts.count { q.append(URLQueryItem(name: "ext", value: Self.allExts[sender.tag - 1])) }
+        var ext: String?
+        if sender.tag == -2 { ext = "clipboard" }
+        if sender.tag == 0 { ext = "folder" }
+        if sender.tag > 0, sender.tag <= Self.allExts.count { ext = Self.allExts[sender.tag - 1] }
+        if let url = Self.link(dir: dir, ext: ext) { NSWorkspace.shared.open(url) }
+    }
+
+    // blankly://new?path=…[&ext=…] — разбирает Blankly (parseLink в Core.swift)
+    static func link(dir: URL, ext: String?) -> URL? {
         var c = URLComponents()
         c.scheme = "blankly"
         c.host = "new"
-        c.queryItems = q
-        if let url = c.url { NSWorkspace.shared.open(url) }
+        c.queryItems = [URLQueryItem(name: "path", value: dir.path)] + (ext.map { [URLQueryItem(name: "ext", value: $0)] } ?? [])
+        return c.url
     }
 }
