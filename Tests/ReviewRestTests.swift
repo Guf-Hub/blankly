@@ -37,6 +37,26 @@ func testReviewRest() {
         check((try! Data(contentsOf: bigOut)).prefix(6) == Data("{date}".utf8), "большой файл не тронут")
     }
 
+    // RTF: скобки в шаблоне записаны как \{date\}, русское имя — кодами \uN; TextEdit читает результат как текст
+    let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 5, hour: 14, minute: 30))!
+    let rtfTpl = "{\\rtf1\\ansi\\ansicpg1251\\uc0 \\u1055 \\u1080 \\u1089 \\u1100 \\u1084 \\u1086  \\{name\\} \\{date\\} \\{time\\}}"
+    let rtfOut = fillData(Data(rtfTpl.utf8), name: "Отчёт {1} \\ 😀", now: now, rtf: true)
+    let shown = (try? NSAttributedString(data: rtfOut, options: [.documentType: NSAttributedString.DocumentType.rtf],
+                                         documentAttributes: nil))?.string ?? "не читается"
+    eq(shown, "Письмо Отчёт {1} \\ 😀 2026-11-05 14-30", "RTF после подстановки")
+    eq(fillVars("{date} \\{date\\}", name: "", now: now), "2026-11-05 \\{date\\}", "не RTF — как раньше")
+
+    withTempDir { dir in
+        // шаблон-пакет .rtfd: внутри TXT.rtf, переменные подставляются
+        let pkg = dir.appendingPathComponent("Письмо.rtfd")
+        try! FileManager.default.createDirectory(at: pkg, withIntermediateDirectories: false)
+        try! Data(rtfTpl.utf8).write(to: pkg.appendingPathComponent("TXT.rtf"))
+        let out = dir.appendingPathComponent("Итог.rtfd")
+        try! copyTemplate(from: pkg, to: out, name: "Иван", now: now)
+        let text = (try? NSAttributedString(url: out, options: [:], documentAttributes: nil))?.string ?? "не читается"
+        eq(text, "Письмо Иван 2026-11-05 14-30", "rtfd после подстановки")
+    }
+
     // ссылка: собрали в расширении Finder — разобрали в Blankly
     let d = URL(fileURLWithPath: "/tmp/Папка с пробелом & знаками", isDirectory: true)
     let known = FormatList.groups(text: "Text").joined().map(\.ext)
