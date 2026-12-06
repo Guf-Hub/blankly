@@ -103,7 +103,8 @@ func starterText(_ ext: String) -> String {
     """
 }
 
-// Свои шаблоны: любой файл или папка в этой папке появляется в меню, новый файл — его копия.
+// Свои шаблоны: папки и файлы с расширением из этой папки (и ссылки на них) появляются в меню, новый файл — копия шаблона.
+// Файл, который на этом маке нечем открыть, в меню не попадает.
 let defaultTemplatesDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent("Blankly/Templates", isDirectory: true)
 // Папку можно перенести (например, в iCloud Drive — тогда шаблоны одни на всех маках); нет ключа — стандартная
@@ -117,16 +118,7 @@ var userTemplatesDir: URL {
 
 func isFolder(_ url: URL) -> Bool { (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
 
-func userTemplates() -> [URL] {
-    let items = (try? FileManager.default.contentsOfDirectory(
-        at: userTemplatesDir, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
-    return items
-        .filter {
-            let r = try? $0.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
-            return r?.isDirectory == true || (r?.isRegularFile == true && !$0.pathExtension.isEmpty)
-        }
-        .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-}
+func userTemplates() -> [URL] { templateItems(in: userTemplatesDir) }
 
 // MARK: - Файлы
 
@@ -147,16 +139,9 @@ func currentFinderFolder() -> URL {
     """
     var err: NSDictionary?
     let path = NSAppleScript(source: src)?.executeAndReturnError(&err).stringValue ?? ""
+    // чаще всего нет разрешения «Автоматизация → Finder»: тогда файл создаётся на рабочем столе
+    if let err { log.error("Finder folder failed: AppleScript \(err[NSAppleScript.errorNumber] as? Int ?? 0, privacy: .public)") }
     return path.isEmpty ? desktopURL : URL(fileURLWithPath: path, isDirectory: true)
-}
-
-// Имя из поля ввода → безопасное имя файла без расширения
-func cleanBase(_ typed: String, ext: String, fallback: String) -> String {
-    var s = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !ext.isEmpty, s.lowercased().hasSuffix("." + ext) { s = String(s.dropLast(ext.count + 1)) }
-    s = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-    while s.hasPrefix(".") { s.removeFirst() } // не делаем скрытые файлы
-    return s.isEmpty ? fallback : s
 }
 
 // template — свой шаблон пользователя (файл или папка; {date}, {time}, {name} подставляются)
@@ -175,9 +160,8 @@ func create(ext: String, base: String, in dir: URL, template: URL? = nil) -> URL
             if FormatList.executable.contains(ext) { try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
         }
     } catch {
+        // недоделанную копию шаблона copyTemplate убрала сама
         log.error("create .\(ext, privacy: .public) (template: \(template != nil, privacy: .public)) failed: \(why(error), privacy: .public)")
-        // не оставляем недоделанную копию шаблона (url был свободен — всё, что там есть, создали мы)
-        if template != nil { try? fm.removeItem(at: url) }
         return nil
     }
     return url
@@ -211,9 +195,6 @@ func shortcutText(code: UInt32, mods: UInt32) -> String {
 }
 
 
-// Название формата для подсказок: "" — папка
-func formatTitle(_ ext: String) -> String { formatTitle(ext, lang: lang) }
-
 func shortcutConflict(code: UInt32, mods: UInt32, owner: String) -> String? {
     shortcutConflict(code: code, mods: mods, owner: owner, menu: (hotKeyCode, hotKeyMods), formatKeys: formatKeys,
                      symbolic: UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys"), lang: lang)
@@ -230,6 +211,35 @@ final class NameField: NSTextField {
         if ok { currentEditor()?.selectedRange = NSRange(location: 0, length: nameLength) }
         return ok
     }
+}
+
+// Окно настроек: Esc закрывает, как ⌘W
+final class SettingsNSWindow: NSWindow {
+    override func cancelOperation(_ sender: Any?) { performClose(sender) }
+}
+
+// Главное меню. Строки меню у фоновой программы не видно (только пока открыты настройки и Blankly в Доке),
+// но без него не работают ⌘Q, ⌘W и ⌘C/⌘V/⌘A в полях ввода.
+func buildMainMenu() {
+    let main = NSMenu()
+    let appMenu = NSMenu()
+    appMenu.addItem(withTitle: L("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: L("closeWin"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    let appMenuItem = NSMenuItem()
+    appMenuItem.submenu = appMenu
+    main.addItem(appMenuItem)
+    let edit = NSMenu(title: L("edit"))
+    edit.addItem(withTitle: L("undo"), action: Selector(("undo:")), keyEquivalent: "z")
+    edit.addItem(.separator())
+    edit.addItem(withTitle: L("cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    edit.addItem(withTitle: L("copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: L("paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    edit.addItem(withTitle: L("selectAll"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    let editItem = NSMenuItem()
+    editItem.submenu = edit
+    main.addItem(editItem)
+    NSApp.mainMenu = main
 }
 
 final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate {
@@ -281,6 +291,8 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
     @objc func openUpdate() {
         // Окна обновления показывает Sparkle. У фоновой программы их не вернуть, если уйти в другую программу,
         // поэтому до конца обновления Blankly виден в Доке — как при открытых настройках.
+        // Sparkle не запустился (ошибка настройки) — окна не будет, и убрать значок из Дока было бы некому.
+        guard updater.updater.canCheckForUpdates else { updater.checkForUpdates(nil); return }
         updateWindowOpen = true
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -313,22 +325,30 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             let dir = URL(fileURLWithPath: path, isDirectory: true)
             guard let raw = items.first(where: { $0.name == "ext" })?.value else { showMenu(in: dir); continue }
             if raw == "clipboard" { // буфер читаем здесь: у расширения Finder в песочнице доступа к нему может не быть
-                targetDir = dir
-                clickPoint = NSEvent.mouseLocation
-                NSApp.activate(ignoringOtherApps: true)
+                aim(at: dir)
                 pasteFromClipboard()
                 continue
             }
             let ext = raw == "folder" ? "" : raw
             // только известные форматы: ссылку может открыть кто угодно
             guard ext.isEmpty || formatGroups().joined().contains(where: { $0.ext == ext }) else { continue }
-            targetDir = dir
-            clickPoint = NSEvent.mouseLocation
-            NSApp.activate(ignoringOtherApps: true)
-            let item = NSMenuItem()
-            item.representedObject = ext
-            pick(item)
+            aim(at: dir)
+            pick(ext: ext)
         }
+    }
+
+    // Создавать в dir: файл на рабочем столе встанет под курсор
+    func aim(at dir: URL) {
+        targetDir = dir
+        clickPoint = NSEvent.mouseLocation
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // Сразу окно имени для формата ("" — папка), без меню
+    func pick(ext: String) {
+        let item = NSMenuItem()
+        item.representedObject = ext
+        pick(item)
     }
 
     func hereDir() -> URL {
@@ -338,12 +358,8 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
 
     // Быстрая клавиша формата: без меню — сразу окно имени
     func quickCreate(_ ext: String) {
-        targetDir = hereDir()
-        clickPoint = NSEvent.mouseLocation
-        NSApp.activate(ignoringOtherApps: true)
-        let item = NSMenuItem()
-        item.representedObject = ext
-        pick(item)
+        aim(at: hereDir())
+        pick(ext: ext)
     }
 
     func showMenu(in dir: URL? = nil) {
@@ -386,7 +402,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
                 menu.addItem(it)
             }
         }
-        if clipboardHasContent() {
+        if Clipboard.hasContent(.general) {
             menu.addItem(.separator())
             let c = item(L("fromClip"), ext: "", icon: NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil))
             c.representedObject = "clipboard"
@@ -400,7 +416,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         u.target = self
         menu.addItem(u)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: L("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: L("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")) // ⌘Q — как в главном меню
 
         NSApp.activate(ignoringOtherApps: true)
         // Меню целиком на экране: у нижнего/правого края сдвигаем вверх/влево.
@@ -462,35 +478,34 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         if let url = create(ext: ext, base: base, in: dir, template: template) {
             reveal(url)
         } else {
-            NSSound.beep()
-            let a = NSAlert()
-            a.messageText = String(format: L("failTitle"), base)
-            a.informativeText = L("failText")
-            a.runModal()
+            showFailure(base)
         }
+    }
+
+    func showFailure(_ base: String) {
+        NSSound.beep()
+        let a = NSAlert()
+        a.messageText = String(format: L("failTitle"), base)
+        a.informativeText = L("failText")
+        a.runModal()
     }
 
     // Созданное выделяем; если включено «открывать сразу» — файл ещё и открывается в программе по умолчанию
     // (нечем открыть — просто остаётся выделенным; папка всегда только выделяется)
     func reveal(_ url: URL) {
-        select(url)
-        // переименование важнее открытия: открытый файл увёл бы фокус из Finder
-        if renameInFinder { startRename(); return }
+        let selected = select(url)
+        // переименование важнее открытия: открытый файл увёл бы фокус из Finder.
+        // Не выделилось — Enter не жмём: переименовался бы файл, выделенный раньше.
+        if renameInFinder { if selected { startRename() }; return }
         if openAfterCreate, !isFolder(url), NSWorkspace.shared.urlForApplication(toOpen: url) != nil {
             NSWorkspace.shared.open(url)
         }
     }
 
-    // Есть ли что вставить — для пункта меню; картинку не перекодируем, смотрим только тип
-    func clipboardHasContent() -> Bool {
-        let pb = NSPasteboard.general
-        if let text = pb.string(forType: .string) { return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        return pb.availableType(from: [.png, .tiff]) != nil
-    }
-
     // Что лежит в буфере: текст → .txt/.json/.html, картинка → .png
     func clipboardContent() -> (ext: String, data: Data)? {
         let pb = NSPasteboard.general
+        guard Clipboard.hasContent(pb) else { return nil }
         if let text = pb.string(forType: .string) {
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? nil : (clipboardExt(text: text), Data(text.utf8))
@@ -513,11 +528,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             reveal(url)
         } catch {
             log.error("paste .\(clip.ext, privacy: .public) failed: \(why(error), privacy: .public)")
-            NSSound.beep()
-            let a = NSAlert()
-            a.messageText = String(format: L("failTitle"), base)
-            a.informativeText = L("failText")
-            a.runModal()
+            showFailure(base)
         }
     }
 
@@ -543,10 +554,6 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         return cleanBase(field.stringValue, ext: ext, fallback: fallback)
     }
 
-    // Выделить созданное в уже открытом окне Finder. На рабочем столе не трогаем:
-    // Finder на «select» открыл бы окно стола.
-    // Новый файл на рабочем столе — под курсор, а не в первое свободное место у правого края.
-    // Если значки на столе упорядочены автоматически, Finder сам решит, куда ставить.
     // Включить переименование выделенного в Finder: нажать за пользователя Enter.
     // Нужен «Универсальный доступ»; без него файл просто остаётся выделенным.
     func startRename() {
@@ -561,10 +568,12 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         }
     }
 
-    func placeOnDesktop(_ url: URL) {
-        guard let main = NSScreen.screens.first else { return }
+    // Новый файл на рабочем столе — под курсор, а не в первое свободное место у правого края.
+    // Если значки на столе упорядочены автоматически, Finder сам решит, куда ставить. false — AppleScript не сработал.
+    func placeOnDesktop(_ url: URL) -> Bool {
+        guard let main = NSScreen.screens.first else { return false }
         let x = Int(clickPoint.x), y = Int(main.frame.maxY - clickPoint.y) // у Finder отсчёт от верхнего края
-        let name = url.lastPathComponent.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let name = appleScriptQuoted(url.lastPathComponent)
         let src = """
         tell application "Finder"
             repeat 10 times
@@ -578,11 +587,14 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         var err: NSDictionary?
         NSAppleScript(source: src)?.executeAndReturnError(&err)
         if let err { log.error("place on desktop failed: AppleScript \(err[NSAppleScript.errorNumber] as? Int ?? 0, privacy: .public)") }
+        return err == nil
     }
 
-    func select(_ url: URL) {
-        if isDesktop(url.deletingLastPathComponent()) { placeOnDesktop(url); return }
-        let p = url.path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+    // Выделить созданное в уже открытом окне Finder. На рабочем столе не трогаем:
+    // Finder на «select» открыл бы окно стола. false — AppleScript не сработал (нет разрешения «Автоматизация»).
+    func select(_ url: URL) -> Bool {
+        if isDesktop(url.deletingLastPathComponent()) { return placeOnDesktop(url) }
+        let p = appleScriptQuoted(url.path)
         let src = """
         set f to (POSIX file "\(p)") as alias
         tell application "Finder"
@@ -593,6 +605,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         var err: NSDictionary?
         NSAppleScript(source: src)?.executeAndReturnError(&err)
         if let err { log.error("select in Finder failed: AppleScript \(err[NSAppleScript.errorNumber] as? Int ?? 0, privacy: .public)") }
+        return err == nil
     }
 
     @objc func openSettings() {
@@ -691,7 +704,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
 
     init(app: App) {
         self.app = app
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 474),
+        window = SettingsNSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 474),
                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init()
         window.isReleasedWhenClosed = false
@@ -712,8 +725,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         note.alignment = .right
         note.font = .systemFont(ofSize: 11); note.textColor = .systemRed
 
-        fmtLabel.frame = NSRect(x: 20, y: 370, width: 150, height: 20)
-        fmtButton.frame = NSRect(x: 175, y: 363, width: 185, height: 32)
+        fmtLabel.frame = NSRect(x: 20, y: 376, width: 150, height: 20)
+        fmtButton.frame = NSRect(x: 175, y: 369, width: 185, height: 32)
         fmtButton.bezelStyle = .rounded
         fmtButton.target = self; fmtButton.action = #selector(showFormatKeys)
 
@@ -820,11 +833,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
             guard let self else { return e }
             if e.keyCode == UInt16(kVK_Escape) { self.finish(nil); return nil }
             let mods = carbonMods(e.modifierFlags)
-            if owner == "main" {
-                if mods & UInt32(cmdKey | controlKey | optionKey) == 0 { n.stringValue = L("needMod"); return nil }
-            } else if mods & UInt32(controlKey | optionKey) != UInt32(controlKey | optionKey) {
-                n.stringValue = L("needCtrlOpt"); return nil
-            }
+            if let need = missingModifier(mods, owner: owner) { n.stringValue = L(need); return nil }
             self.finish((UInt32(e.keyCode), mods))
             return nil
         }
@@ -875,7 +884,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     func buildFormatWindow() {
         fmtRows = menuFormats().all
         let h = CGFloat(min(fmtRows.count, 14) * 30 + 28 + 100)
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: h), styleMask: [.titled, .closable],
+        let w = SettingsNSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: h), styleMask: [.titled, .closable],
                          backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.delegate = self
@@ -1085,6 +1094,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     @objc func changeLang() {
         lang = langPopup.selectedItem?.representedObject as? String ?? "en"
         applyLanguage()
+        buildMainMenu()
         fmtWindow?.close(); fmtWindow = nil; fmtTable = nil; fmtButtons = [:] // пересоберётся на новом языке
         refresh()
     }
@@ -1159,4 +1169,5 @@ let nsApp = NSApplication.shared
 let delegate = App()
 nsApp.delegate = delegate
 nsApp.setActivationPolicy(.accessory)
+buildMainMenu()
 nsApp.run()
