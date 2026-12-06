@@ -1,0 +1,19 @@
+# Blankly
+
+> Free, open-source (MIT) macOS app that adds "New File" to Finder: right-click in a Finder window → New File, or press Control+Option+N. It creates a text file, Word, Excel, PowerPoint, Pages, Numbers, Keynote, LibreOffice, Markdown, code file or folder in the open folder, like "New → Text Document" on Windows. macOS 13+, Apple Silicon and Intel.
+
+- Finder has no built-in command to create an empty file; Blankly adds one to the right-click menu and the Finder toolbar.
+- Outside Finder the shortcut creates the file on the Desktop under the cursor.
+- Office and iWork files are valid empty documents; scripts get a `#!` line and are executable.
+- Custom templates: any file or folder in the templates folder appears in the menu; `{date}`, `{time}` and `{name}` are replaced.
+- Can save clipboard text or an image as a file.
+- Per-format shortcuts, 7 languages, updates via Sparkle, no analytics.
+- Install: download Blankly.dmg or `brew install --cask guf-hub/tap/blankly`. Not notarized yet: on first launch use System Settings → Privacy & Security → Open Anyway.
+
+## Links
+
+- [Download Blankly.dmg](https://github.com/Guf-Hub/blankly/releases/latest/download/Blankly.dmg)
+- [README and install guide](https://github.com/Guf-Hub/blankly#readme)
+- [Русская страница](https://guf-hub.github.io/blankly/ru/)
+- [Releases](https://github.com/Guf-Hub/blankly/releases)
+- [Issues](https://github.com/Guf-Hub/blankly/issues)
