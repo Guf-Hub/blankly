@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.getcwd() if os.path.exists(os.path.join(os.path.dirname(HERE), "SKILL.md")) else os.path.dirname(HERE)
 CONFIG = os.path.join(ROOT, "scripts", "quality-tools.json")
 BASELINE = os.path.join(ROOT, "scripts", "quality-baseline.json")
-VERSION = "2026.12.07.4"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — предупреждение
+VERSION = "2026.12.07.5"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — предупреждение
 NPX = ["npx", "--no-install"]  # только то, что стоит в проекте: ничего не скачивать
 JSCPD_OUT = "{tmp}"           # в cmd jscpd подставляется временная папка отчёта
 
@@ -292,7 +292,8 @@ STACKS = {
     "JS/TS": ["package.json"],
     "Python": ["pyproject.toml", "setup.py", "requirements.txt"],
     "Go": ["go.mod"],
-    "Swift": ["Package.swift", ".xcodeproj"],
+    # «.swift» — сборка без манифеста (swiftc из скрипта): у приложений macOS/iOS чаще всего нет Package.swift
+    "Swift": ["Package.swift", ".xcodeproj", ".swift"],
     "Kotlin/Java": ["build.gradle.kts", "build.gradle", "pom.xml"],
 }
 CHECKS = {
@@ -365,7 +366,7 @@ def audit():
     dirs = project_dirs()
     stacks = stacks_found(dirs)
     if not stacks:
-        sys.exit("✗ quality: стек не распознан — нет package.json, pyproject.toml, go.mod, Package.swift, build.gradle")
+        sys.exit("✗ quality: стек не распознан — нет package.json, pyproject.toml, go.mod, Package.swift, *.swift, build.gradle")
     configs, ci, hooks = collect(CONFIG_FILES, dirs), collect(CI_GLOBS, [ROOT]), collect(HOOK_GLOBS, [ROOT])
     print("Совпадения по словам — это улики, не вердикт: открой файл и проверь (слово могло встретиться в комментарии).")
     for stack, places in stacks.items():
