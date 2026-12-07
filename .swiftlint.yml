@@ -1,0 +1,17 @@
+# Линтер под храповиком: scripts/quality_baseline.py (база — scripts/quality-baseline*.json).
+# Сложность функций держит scripts/complexity_guard.py (lizard), поэтому здесь она выключена.
+excluded:
+  - .vendor
+  - build
+  - .claude
+disabled_rules:
+  - cyclomatic_complexity
+  # стиль, а не баги: короткие имена и длинные строки — принятый в проекте стиль
+  - identifier_name
+  - line_length
+  - trailing_comma
+  - statement_position
+  - vertical_whitespace
+file_length:
+  warning: 500
+  error: 1000

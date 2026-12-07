@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""Храповик качества: число находок каждого инструмента на файл может только уменьшаться.
+
+Какие инструменты гонять — scripts/quality-tools.json проекта:
+  {"tools": {"eslint": {}, "tsc": {"cwd": "web"}, "detekt": {"cmd": [...], "pattern": "^(?P<file>[^:]+):\\d+"}}}
+  {} — готовые настройки из BUILTIN; поля cmd, cwd, pattern, parser, ok_codes перекрывают их; свой инструмент — cmd + pattern.
+  ok_codes — коды выхода штатной работы (с находками и без); любой другой код = инструмент упал, даже если находки есть.
+  У готовых настроек свои ok_codes; у своего инструмента по умолчанию [0] (grep — [0, 1]).
+База — scripts/quality-baseline.json: {инструмент: {файл: {находка: сколько раз}}}. Находка — правило и сообщение
+  без номера строки (сдвиг кода её не меняет); для grep-инструментов — текст строки после «файл:строка:».
+  • новая находка (её нет в базе файла или её стало больше) — отказ, даже если другие в файле ушли;
+  • старая база {файл: число} читается как раньше (сравнение по числу) и переписывается в новый вид при --update;
+  • уменьшилось — заметка; с --strict — отказ, пока база не сжата --update;
+  • --update пишет базу, только если ничего не выросло; --init — заводит базу инструментам, у которых её нет.
+
+python3 scripts/quality_baseline.py               проверка всех инструментов из конфига
+python3 scripts/quality_baseline.py --only knip   один инструмент (через запятую — несколько)
+python3 scripts/quality_baseline.py --strict      + отказ при несжатой базе
+python3 scripts/quality_baseline.py --update [--init]
+python3 scripts/quality_baseline.py --report [N]  N файлов с наибольшим числом находок по каждому инструменту
+python3 scripts/quality_baseline.py --rename <старый> <новый>   перенос файла: его записи во всех базах переезжают без роста
+python3 scripts/quality_baseline.py --audit       что есть в проекте по стекам: конфиг, CI, хук (только чтение)
+"""
+import json, os, re, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# Копия в scripts/ проекта — корень над ней; запуск из папки скилла (рядом SKILL.md) — корень = текущая папка.
+ROOT = os.getcwd() if os.path.exists(os.path.join(os.path.dirname(HERE), "SKILL.md")) else os.path.dirname(HERE)
+CONFIG = os.path.join(ROOT, "scripts", "quality-tools.json")
+BASELINE = os.path.join(ROOT, "scripts", "quality-baseline.json")
+VERSION = "2026.12.07.1"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — предупреждение
+NPX = ["npx", "--no-install"]  # только то, что стоит в проекте: ничего не скачивать
+JSCPD_OUT = "{tmp}"           # в cmd jscpd подставляется временная папка отчёта
+
+# Отключения проверок прячут находку комментарием — считаем их, чтобы новое отключение тоже было ростом.
+SUPPRESS = (r"eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck|oxlint-disable|biome-ignore|type: *ignore|noqa|"
+            r"pyright: *ignore|nolint|swiftlint:disable|@Suppress|NOSONAR|# *nosec")
+BUILTIN = {
+    "eslint": {"cmd": NPX + ["eslint", "-f", "json", "."], "parser": "eslint", "ok_codes": [0, 1]},
+    # проект с references (корневой tsconfig с "files": []) — cmd: NPX + ["tsc", "-b", "--pretty", "false"]
+    "tsc": {"cmd": NPX + ["tsc", "--noEmit", "--pretty", "false"], "pattern": r"^(?P<file>.+?)\(\d+,\d+\): error",
+            "ok_codes": [0, 1, 2]},
+    "knip": {"cmd": NPX + ["knip", "--reporter", "json"], "parser": "knip", "ok_codes": [0, 1]},
+    "jscpd": {"cmd": NPX + ["jscpd", "--reporters", "json", "--output", JSCPD_OUT, "--silent",
+                            "--ignore", "**/node_modules/**,**/dist/**,**/build/**,**/.venv/**", "."], "parser": "jscpd",
+              "ok_codes": [0, 1]},
+    "ruff": {"cmd": ["ruff", "check", "--output-format", "json", "."], "parser": "ruff", "ok_codes": [0, 1]},
+    "mypy": {"cmd": ["mypy", ".", "--no-error-summary"], "pattern": r"^(?P<file>[^:\s]+\.pyi?):\d+: error", "ok_codes": [0, 1]},
+    "pyright": {"cmd": ["pyright", "--outputjson"], "parser": "pyright", "ok_codes": [0, 1]},
+    "vulture": {"cmd": ["vulture", "."], "pattern": r"^(?P<file>[^:\s]+\.py):\d+: ", "ok_codes": [0, 1, 3]},
+    "golangci-lint": {"cmd": ["golangci-lint", "run", "./..."], "pattern": r"^(?P<file>[^:\s]+\.go):\d+(:\d+)?: ",
+                      "ok_codes": [0, 1]},
+    "staticcheck": {"cmd": ["staticcheck", "./..."], "pattern": r"^(?P<file>[^:\s]+\.go):\d+:\d+: ", "ok_codes": [0, 1]},
+    "swiftlint": {"cmd": ["swiftlint", "lint", "--quiet"], "pattern": r"^(?P<file>.+?\.swift):\d+(:\d+)?: (warning|error)",
+                  "ok_codes": [0, 2]},
+    "suppressions": {"cmd": ["git", "grep", "-nIE", SUPPRESS, "--", ".", ":!scripts/quality_baseline.py",
+                             ":!scripts/complexity_guard*", ":!*.md"],
+                     "pattern": r"^(?P<file>[^:]+):\d+:", "ok_codes": [0, 1]},
+}
+
+
+def version_of(path):
+    """VERSION из копии скрипта; копия без VERSION — старше любой версии (пустой кортеж)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            m = re.search(r'VERSION = "([0-9.]+)"', fh.read())
+    except OSError:
+        return None
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
+def stale_copies(project_dir, skill, names):
+    """Строки про копии в project_dir, которые старше скилла на этой машине. Скилла нет (CI) — пусто."""
+    skill_dir = os.path.expanduser(f"~/.claude/skills/{skill}/scripts")
+    out = []
+    for n in names:
+        mine, fresh = version_of(os.path.join(project_dir, n)), version_of(os.path.join(skill_dir, n))
+        if mine is not None and fresh and mine < fresh and os.path.realpath(project_dir) != os.path.realpath(skill_dir):
+            have = ".".join(f"{x:02}" for x in mine) or "без версии"
+            out.append(f"копия scripts/{n} ({have}) старше скилла ({'.'.join(f'{x:02}' for x in fresh)}) — обнови: cp {skill_dir}/{n} scripts/")
+    return out
+
+
+# ---------- разбор вывода: каждый парсер возвращает список (путь, находка), по одному на находку ----------
+
+def parse_eslint(out, _tmp):
+    return [(f["filePath"], f"{m.get('ruleId')}: {m.get('message')}") for f in json.loads(out) for m in f.get("messages", [])]
+
+
+def parse_knip(out, _tmp):
+    found = []
+    for issue in json.loads(out).get("issues", []):
+        for kind, items in issue.items():
+            if isinstance(items, list) and kind != "owners":
+                found += [(issue["file"], f"{kind}: {it.get('name') if isinstance(it, dict) else it}") for it in items]
+    return found
+
+
+def parse_jscpd(_out, tmp):
+    with open(os.path.join(tmp, "jscpd-report.json"), encoding="utf-8") as fh:
+        dups = json.load(fh).get("duplicates", [])
+    pairs = [(d["firstFile"]["name"], d["secondFile"]["name"]) for d in dups]
+    return [(a, f"копия с {b}") for a, b in pairs] + [(b, f"копия с {a}") for a, b in pairs]
+
+
+def parse_ruff(out, _tmp):
+    return [(m["filename"], f"{m.get('code')}: {m.get('message')}") for m in json.loads(out)]
+
+
+def parse_pyright(out, _tmp):
+    diags = json.loads(out).get("generalDiagnostics", [])
+    return [(d["file"], f"{d.get('rule', '')}: {d.get('message')}") for d in diags if d.get("severity") == "error"]
+
+
+PARSERS = {"eslint": parse_eslint, "knip": parse_knip, "jscpd": parse_jscpd, "ruff": parse_ruff, "pyright": parse_pyright}
+
+
+def parse_pattern(pattern):
+    """Находка — группа (?P<msg>…), если есть, иначе остаток строки после совпадения (сообщение без «файл:строка»)."""
+    rx = re.compile(pattern, re.M)
+
+    def rest(m, out):
+        if "msg" in rx.groupindex:
+            return m.group("msg") or ""
+        end = out.find("\n", m.end())
+        return out[m.end():end if end >= 0 else len(out)].strip() or m.group(0)
+    return lambda out, _tmp: [(m.group("file"), rest(m, out)) for m in rx.finditer(out)]
+
+
+def finding_key(text):
+    """Находка без номеров строк и колонок, пути к проекту и лишних пробелов — чтобы сдвиг кода и другая машина (CI)
+    её не меняли."""
+    text = re.sub(r"\b\d+:\d+\b|\(\d+,\d+\)", "", str(text).replace(ROOT + os.sep, ""))
+    return re.sub(r"\s+", " ", text).strip()[:300]
+
+
+# ---------- запуск ----------
+
+def load_tools():
+    if not os.path.exists(CONFIG):
+        sys.exit(f"✗ quality: нет {os.path.relpath(CONFIG, ROOT)} — сначала --audit, затем конфиг (SKILL.md, режим 2)")
+    with open(CONFIG, encoding="utf-8") as fh:
+        tools = json.load(fh)["tools"]
+    merged = {}
+    for name, over in tools.items():
+        spec = {**BUILTIN.get(name, {}), **over}
+        if "cmd" not in spec or not ("parser" in spec or "pattern" in spec):
+            sys.exit(f"✗ quality: у «{name}» нет готовых настроек — укажи cmd и pattern с группой (?P<file>…)")
+        merged[name] = spec
+    return merged
+
+
+def to_root(path, cwd):
+    full = path if os.path.isabs(path) else os.path.join(cwd, path)
+    return os.path.relpath(os.path.normpath(full), ROOT).replace(os.sep, "/")
+
+
+def run_tool(name, spec):
+    """{файл: {находка: сколько раз}}. Отказ, если инструмент упал или его вывод не разобрать."""
+    cwd = os.path.join(ROOT, spec.get("cwd", "."))
+    parser = PARSERS[spec["parser"]] if "parser" in spec else parse_pattern(spec["pattern"])
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd = [a.replace(JSCPD_OUT, tmp) for a in spec["cmd"]]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+        except FileNotFoundError as e:
+            sys.exit(f"✗ quality [{name}]: не найдено {e.filename} — инструмент не установлен")
+        try:
+            files = parser(res.stdout, tmp)
+        except (ValueError, KeyError, OSError) as e:
+            sys.exit(f"✗ quality [{name}]: вывод не разобрать ({e}); stderr: {res.stderr.strip()[-500:]}")
+    if res.returncode not in spec.get("ok_codes", [0]):
+        sys.exit(f"✗ quality [{name}]: код выхода {res.returncode} — инструмент упал (находок разобрано: {len(files)}): "
+                 f"{res.stderr.strip()[-500:]}")
+    counts = {}
+    for f, text in files:
+        per_file = counts.setdefault(to_root(f, cwd), {})
+        key = finding_key(text)
+        per_file[key] = per_file.get(key, 0) + 1
+    return counts
+
+
+# ---------- база ----------
+
+def read_base():
+    if not os.path.exists(BASELINE):
+        return {}
+    with open(BASELINE, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def total(entry):
+    return entry if isinstance(entry, int) else sum(entry.values())
+
+
+def compare_file(name, f, b, c):
+    """Одна запись базы против текущих находок файла → (рост, уменьшение). Старая запись-число — по сумме."""
+    if isinstance(b, int):
+        return ([f"{name}: {f} — {b} → {total(c)}"] if total(c) > b else []), ([f"{name}: {f}"] if total(c) < b else [])
+    grown = [f"{name}: {f} — новое{f' ×{n - b.get(k, 0)}' if n - b.get(k, 0) > 1 else ''}: {k}"
+             for k, n in sorted(c.items()) if n > b.get(k, 0)]
+    shrunk = [f"{name}: {f} — ушло: {k}" for k, n in sorted(b.items()) if c.get(k, 0) < n]
+    return grown, shrunk
+
+
+def compare(name, base, cur):
+    grown, shrunk = [], []
+    for f in sorted(set(base) | set(cur)):
+        g, s = compare_file(name, f, base.get(f, {}), cur.get(f, {}))
+        grown += g
+        shrunk += s
+    return grown, shrunk
+
+
+def report(results, n):
+    for name, cur in results.items():
+        print(f"quality [{name}] — находок {sum(map(total, cur.values()))} в {len(cur)} файлах")
+        for f, c in sorted(cur.items(), key=lambda kv: -total(kv[1]))[:n]:
+            print(f"  {total(c):5d}  {f}")
+
+
+def write_base(base, results, init):
+    for name, cur in results.items():
+        if name not in base and not init:
+            sys.exit(f"✗ quality [{name}]: базы нет — заведи её --update --init")
+        base[name] = {f: dict(sorted(c.items())) for f, c in sorted(cur.items()) if c}
+    with open(BASELINE, "w", encoding="utf-8") as fh:
+        json.dump(base, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        fh.write("\n")
+    print(f"✓ quality: база записана — {os.path.relpath(BASELINE, ROOT)}")
+
+
+def check(base, results, args):
+    grown, shrunk = [], []
+    for name, cur in results.items():
+        if name not in base:
+            sys.exit(f"✗ quality [{name}]: базы нет — заведи её --update --init")
+        g, s = compare(name, base[name], cur)
+        grown += g
+        shrunk += s
+    for line in shrunk:
+        print(f"↓ {line}")
+    if grown:
+        print("✗ quality: находок стало больше — исправь новое (база не растёт):")
+        print("\n".join(f"  {line}" for line in grown))
+        sys.exit(1)
+    if "--update" in args:
+        return write_base(base, results, "--init" in args)
+    if shrunk and "--strict" in args:
+        sys.exit("✗ quality: находок меньше, а база не сжата — запусти --update и закрепи тем же коммитом")
+    print("✓ quality: роста нет" + (" (есть что сжать: --update)" if shrunk else ""))
+
+
+# ---------- аудит: что есть в проекте ----------
+
+STACKS = {
+    "JS/TS": ["package.json"],
+    "Python": ["pyproject.toml", "setup.py", "requirements.txt"],
+    "Go": ["go.mod"],
+    "Swift": ["Package.swift", ".xcodeproj"],
+    "Kotlin/Java": ["build.gradle.kts", "build.gradle", "pom.xml"],
+}
+CHECKS = {
+    "JS/TS": {"линтер": ["eslint", "biome", "oxlint"], "типы": ["tsc -", "tsc\"", "tsc\n", "vue-tsc", "typecheck", "type-check"], "мусор": ["knip"],
+              "копипаста": ["jscpd"], "тесты": ["vitest", "jest", "playwright"], "покрытие": ["coverage"],
+              "зависимости": ["npm audit", "pnpm audit", "yarn audit"], "сложность": ["complexity"],
+              "размер файла": ["\"max-lines\"", "'max-lines'", "max-lines:"],
+              "связность": ["dependency-cruiser", "depcruise", "madge", "import/no-cycle", "import-x/no-cycle"]},
+    "Python": {"линтер": ["ruff", "flake8", "pylint"], "типы": ["mypy", "pyright"], "мусор": ["vulture"],
+               "копипаста": ["jscpd"], "тесты": ["pytest"], "покрытие": ["coverage", "--cov"],
+               "зависимости": ["pip-audit", "safety"], "сложность": ["complexity", "C901", "lizard"],
+               "размер файла": ["too-many-lines", "c0302", "max-module-lines"],
+               "связность": ["importlinter", "import-linter", "lint-imports"]},
+    "Go": {"линтер": ["golangci"], "типы": ["go build", "go vet"], "мусор": ["staticcheck", "- unused"],
+           "копипаста": ["jscpd", "dupl"], "тесты": ["go test"], "покрытие": ["-cover"],
+           "зависимости": ["govulncheck"], "сложность": ["gocyclo", "gocognit", "complexity"],
+           "связность": ["depguard", "go-arch-lint"]},
+    "Swift": {"линтер": ["swiftlint"], "мусор": ["periphery"], "копипаста": ["jscpd"],
+              "тесты": ["xcodebuild test", "swift test"], "сложность": ["cyclomatic_complexity", "complexity"],
+              "размер файла": ["file_length", "type_body_length"]},
+    "Kotlin/Java": {"линтер": ["detekt", "ktlint", "checkstyle", "spotbugs"], "копипаста": ["jscpd", "cpd"],
+                    "тесты": ["gradlew test", "gradle test", "gradlew check", "mvn test", "mvn verify"], "покрытие": ["jacoco", "kover"], "зависимости": ["dependency-check"],
+                    "сложность": ["complexity"], "размер файла": ["LargeClass"],
+                    "связность": ["archunit", "konsist"]},
+}
+CONFIG_FILES = ["package.json", "pyproject.toml", "setup.cfg", "requirements.txt", "requirements-dev.txt",
+                "eslint.config.js", "eslint.config.mjs", "eslint.config.ts", ".eslintrc.json", ".eslintrc.js", ".eslintrc.cjs",
+                "biome.json", "knip.json", "knip.ts", ".jscpd.json", "ruff.toml", ".ruff.toml", "mypy.ini",
+                "pyrightconfig.json", ".golangci.yml", ".golangci.yaml", ".swiftlint.yml", "detekt.yml",
+                "build.gradle.kts", "build.gradle", "pom.xml", "Makefile", "go.mod", ".dependency-cruiser.js",
+                ".dependency-cruiser.cjs", ".dependency-cruiser.json", ".madgerc", ".importlinter", ".go-arch-lint.yml"]
+CI_GLOBS = [".github/workflows", ".gitlab-ci.yml", ".circleci", "bitbucket-pipelines.yml", "azure-pipelines.yml"]
+HOOK_GLOBS = [".husky", "lefthook.yml", ".lefthook.yml", ".pre-commit-config.yaml", "scripts/git-hooks", ".git/hooks/pre-push",
+              ".git/hooks/pre-commit"]
+
+
+def project_dirs():
+    skip = {"node_modules", ".git", "dist", "build", ".venv", "venv", "vendor", "Pods"}
+    subs = [os.path.join(ROOT, d) for d in sorted(os.listdir(ROOT)) if d not in skip and os.path.isdir(os.path.join(ROOT, d))]
+    return [ROOT] + subs
+
+
+def collect(rel_paths, dirs):
+    """{путь от корня: текст} для файлов и папок из rel_paths в каждой из dirs."""
+    found = {}
+    for d in dirs:
+        for rel in rel_paths:
+            p = os.path.join(d, rel)
+            files = [os.path.join(p, f) for f in sorted(os.listdir(p))] if os.path.isdir(p) else [p]
+            found.update({os.path.relpath(f, ROOT): read_lower(f) for f in files if os.path.isfile(f)})
+    return found
+
+
+def read_lower(path):
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read().lower()
+
+
+def stacks_found(dirs):
+    names = {d: set(os.listdir(d)) for d in dirs}
+    has = lambda marker: [os.path.relpath(d, ROOT) for d in dirs if any(n == marker or n.endswith(marker) for n in names[d])]
+    return {s: sorted({p for m in markers for p in has(m)}) for s, markers in STACKS.items() if any(has(m) for m in markers)}
+
+
+def where(words, texts):
+    return sorted(f for f, t in texts.items() if any(w.lower() in t for w in words))
+
+
+def audit():
+    dirs = project_dirs()
+    stacks = stacks_found(dirs)
+    if not stacks:
+        sys.exit("✗ quality: стек не распознан — нет package.json, pyproject.toml, go.mod, Package.swift, build.gradle")
+    configs, ci, hooks = collect(CONFIG_FILES, dirs), collect(CI_GLOBS, [ROOT]), collect(HOOK_GLOBS, [ROOT])
+    print("Совпадения по словам — это улики, не вердикт: открой файл и проверь (слово могло встретиться в комментарии).")
+    for stack, places in stacks.items():
+        print(f"\n## {stack} — {', '.join(places)}")
+        print("| проверка | в конфиге | в CI | в хуке |\n|---|---|---|---|")
+        for check_name, words in CHECKS[stack].items():
+            cells = [", ".join(where(words, t)) or "—" for t in (configs, ci, hooks)]
+            print(f"| {check_name} | " + " | ".join(cells) + " |")
+    copies = stale_copies(os.path.join(ROOT, "scripts"), "complexity-guard", ["complexity_guard.py", "complexity_guard_eslint.mjs"])
+    copies += stale_copies(os.path.join(ROOT, "scripts"), "quality-baseline", ["quality_baseline.py"])
+    if copies:
+        print("\n## Устаревшие копии стражей в проекте\n" + "\n".join(f"- {c}" for c in copies))
+    rights = os.path.join(ROOT, ".github", "rights-paths")
+    print("\n## Пути прав для rights-review\n" + ("- .github/rights-paths — есть, сверь с кодом" if os.path.exists(rights)
+          else "- .github/rights-paths — нет: хук PR угадывает по словам в путях (режим 2, шаг 5)"))
+
+
+# ---------- вход ----------
+
+def selected(tools, args):
+    if "--only" not in args:
+        return tools
+    i = args.index("--only")
+    if i + 1 >= len(args) or args[i + 1].startswith("--"):
+        sys.exit("✗ quality: --only <инструмент>[,<инструмент>…]")
+    names = args[i + 1].split(",")
+    unknown = [n for n in names if n not in tools]
+    if unknown:
+        sys.exit(f"✗ quality: нет в конфиге: {', '.join(unknown)}")
+    return {n: tools[n] for n in names}
+
+
+def rename(args):
+    i = args.index("--rename")
+    if len(args) < i + 3:
+        sys.exit("✗ quality: --rename <старый путь> <новый путь>")
+    old, new = args[i + 1], args[i + 2]
+    base = read_base()
+    moved = [name for name, files in base.items() if old in files]
+    for name in moved:
+        a, b = base[name].pop(old), base[name].get(new, {})
+        if isinstance(a, int) or isinstance(b, int):
+            base[name][new] = total(a) + total(b)
+        else:
+            base[name][new] = {k: a.get(k, 0) + b.get(k, 0) for k in sorted(set(a) | set(b))}
+    if moved:
+        write_base(base, {}, False)
+    print(f"quality: {old} → {new} в {', '.join(moved)}" if moved else f"quality: {old} в базе нет — переносить нечего")
+
+
+def init_missing(base, results):
+    """--update --init: база для инструментов, у которых её нет; остальные идут в обычную проверку."""
+    missing = {n: r for n, r in results.items() if n not in base}
+    if missing:
+        write_base(base, missing, True)
+    return {n: r for n, r in results.items() if n not in missing}
+
+
+def main():
+    args = sys.argv[1:]
+    if "--version" in args:
+        return print(VERSION)
+    for line in stale_copies(HERE, "quality-baseline", ["quality_baseline.py"]):
+        print(f"⚠ quality: {line}", file=sys.stderr)
+    if "--audit" in args:
+        return audit()
+    if "--rename" in args:
+        return rename(args)
+    tools = selected(load_tools(), args)
+    results = {name: run_tool(name, spec) for name, spec in tools.items()}
+    if "--report" in args:
+        i = args.index("--report")
+        return report(results, int(args[i + 1]) if args[i + 1:i + 2] and args[i + 1].isdigit() else 20)
+    base = read_base()
+    if "--init" in args and "--update" in args:
+        results = init_missing(base, results)
+        if not results:
+            return
+    check(base, results, args)
+
+
+if __name__ == "__main__":
+    main()

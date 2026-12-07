@@ -9,3 +9,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: zsh test.sh
+      - name: Quality guards (complexity, swiftlint, suppressions)
+        run: |
+          command -v swiftlint >/dev/null || brew install swiftlint
+          pipx install lizard
+          python3 scripts/complexity_guard.py --strict
+          python3 scripts/quality_baseline.py --strict

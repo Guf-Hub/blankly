@@ -1,0 +1,12 @@
+# где проверяются права — rights-review обязателен
+# подпись, entitlements песочницы, ключ и адрес обновлений Sparkle (Info.plist собирается в build.sh)
+build.sh
+sign.sh
+release.sh
+# CI: секреты подписи и нотаризации, права токена
+.github/workflows/*
+# расширение Finder в песочнице, читает настройки приложения только на чтение
+FinderExtension.swift
+# подтверждение владения сайтом в Google и Яндексе
+docs/google*.html
+docs/yandex_*.html

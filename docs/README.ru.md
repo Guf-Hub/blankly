@@ -190,6 +190,8 @@ zsh release.sh --notes "…" --notes-ru "…" # для автора: собра�
 
 `zsh test.sh` собирает всё, кроме `main.swift` (логику, список и порядок форматов, языки и расширение Finder), вместе с `Tests/*.swift` обычным `swiftc` (проект Xcode не нужен) и завершается с ошибкой, если что-то не так. Проверяются нумерация имён, конфликты сочетаний, наличие каждой строки на каждом языке, порядок форматов, что самые длинные названия влезают в окно «Форматы», шаблоны и переменные (в том числе папки-шаблоны) и корректность офисных шаблонов (zip). CI на каждом pull request запускает тесты и полную сборку.
 
+Стражи качества (тоже в CI, задание `test`): `python3 scripts/complexity_guard.py` держит сложность функций (lizard: ветвлений ≤ 15, вложенность ≤ 4), а `python3 scripts/quality_baseline.py` не даёт расти находкам SwiftLint (`.swiftlint.yml`) и комментариям `swiftlint:disable`; оба сравнивают с базой в `scripts/`. После чистки базу сжимают флагом `--update`, худшие файлы показывает `--report 20`. Нужны `brew install swiftlint` и `pipx install lizard`.
+
 ## Участие в разработке
 
 Pull request'ы приветствуются — см. [CONTRIBUTING.md](../CONTRIBUTING.md) (на английском). Ошибки — в [Issues](https://github.com/Guf-Hub/blankly/issues/new/choose), идеи и вопросы — в [Discussions](https://github.com/Guf-Hub/blankly/discussions).
