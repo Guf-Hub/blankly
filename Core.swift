@@ -484,7 +484,7 @@ func L(_ k: String, _ lang: String) -> String { translations[lang]?[k] ?? transl
 
 // MARK: - Форматы
 
-// Ширина столбцов окна «Форматы» (main.swift); Tests/LayoutTests.swift проверяет, что самые длинные названия на всех языках влезают.
+// Ширина столбцов окна «Форматы» (SettingsWindow.swift); Tests/LayoutTests.swift проверяет, что самые длинные названия на всех языках влезают.
 let fmtShowColumnWidth: CGFloat = 88
 let fmtNameColumnWidth: CGFloat = 220
 let fmtKeyColumnWidth: CGFloat = 154 // кнопка 124 + крестик 26

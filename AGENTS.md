@@ -6,10 +6,10 @@ Rules for AI coding agents (and humans) working on Blankly. What the app does: [
 
 - Native macOS app in Swift/AppKit, macOS 13+, no Xcode project and no SwiftPM: `build.sh` calls `swiftc` directly. The only dependency is Sparkle (downloaded into `.vendor/` by `build.sh`).
 - Two targets:
-  - App: `main.swift Core.swift Formats.swift FormatOrder.swift Languages.swift Clipboard.swift`.
+  - App: `main.swift SettingsWindow.swift Core.swift Formats.swift FormatOrder.swift Languages.swift Clipboard.swift`.
   - Finder extension (sandboxed): `FinderExtension.swift Formats.swift FormatOrder.swift Languages.swift Clipboard.swift`. It cannot use anything from `main.swift` or `Core.swift`.
 - Code needed by both targets goes into a small shared file, preferably as `static` members of an `enum` (see `FormatList`, `FormatPrefs`).
-- A new `.swift` file must be added to the right `swiftc` line(s) in `build.sh` **and** to `test.sh`.
+- A new `.swift` file must be added to the right `swiftc` line(s) in `build.sh` **and** to `test.sh` (except files that use `main.swift`, like `SettingsWindow.swift`: `test.sh` does not compile `main.swift`).
 
 ## Before opening a PR
 

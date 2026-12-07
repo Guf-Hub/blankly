@@ -1,4 +1,5 @@
 # Линтер под храповиком: scripts/quality_baseline.py (база — scripts/quality-baseline*.json).
+# База снята SwiftLint 0.65.1: другая версия в CI может дать другие тексты находок — тогда обновить базу или закрепить версию.
 # Сложность функций держит scripts/complexity_guard.py (lizard), поэтому здесь она выключена.
 excluded:
   - .vendor

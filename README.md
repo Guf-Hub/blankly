@@ -174,7 +174,8 @@ The first build downloads [Sparkle](https://github.com/sparkle-project/Sparkle) 
 
 | File | What's in it |
 |---|---|
-| `main.swift` | The app: menu, file creation, shortcuts, Settings and Formats windows |
+| `main.swift` | The app: menu, file creation, shortcuts |
+| `SettingsWindow.swift` | Settings and Formats windows |
 | `Core.swift` | Logic without UI: strings in 7 languages, names, templates and variables, clipboard, shortcut conflicts |
 | `Formats.swift` | The list of built-in formats (shared with the Finder extension) |
 | `FormatOrder.swift` | Format order and hiding (shared with the Finder extension) |
