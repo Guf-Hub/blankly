@@ -16,9 +16,16 @@ Rules for AI coding agents (and humans) working on Blankly. What the app does: [
 ```bash
 zsh test.sh                # unit checks, ends with "OK: …" (exit code 1 on failure)
 zsh build.sh --no-install  # full universal build into build/, installs nothing
+python3 scripts/complexity_guard.py --strict   # function complexity (lizard) must not grow
+python3 scripts/quality_baseline.py --strict   # SwiftLint findings and swiftlint:disable must not grow
 ```
 
-CI runs both (`test` and `build`) on every PR; `main` only accepts PRs with both green.
+CI runs all of them (`test` and `build`) on every PR; `main` only accepts PRs with both green. The guards need `brew install swiftlint` and `pipx install lizard`. After you remove findings, shrink the baselines in the same commit: `--update`. A moved file: `--rename <old> <new>` on both scripts.
+
+Review before the PR (AI agents):
+- every PR with code: `/code-review medium` and `/simplify` on the diff, fix the real findings;
+- the diff touches a path from `.github/rights-paths` (signing, release, workflows, Finder extension sandbox): also `rights-review` and `/security-review`;
+- docs-only PR: no review.
 
 ## Rules
 
