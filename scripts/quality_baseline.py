@@ -3,11 +3,13 @@
 
 Какие инструменты гонять — scripts/quality-tools.json проекта:
   {"tools": {"eslint": {}, "tsc": {"cwd": "web"}, "detekt": {"cmd": [...], "pattern": "^(?P<file>[^:]+):\\d+"}}}
-  {} — готовые настройки из BUILTIN; поля cmd, cwd, pattern, parser, ok_codes перекрывают их; свой инструмент — cmd + pattern.
+  {} — готовые настройки из BUILTIN; поля cmd, cwd, env, pattern, parser, ok_codes перекрывают их; свой инструмент — cmd + pattern.
+  env — переменные окружения для команды ({"ИМЯ": "значение"}), поверх окружения запуска.
   ok_codes — коды выхода штатной работы (с находками и без); любой другой код = инструмент упал, даже если находки есть.
   У готовых настроек свои ok_codes; у своего инструмента по умолчанию [0] (grep — [0, 1]).
 База — scripts/quality-baseline.json: {инструмент: {файл: {находка: сколько раз}}}. Находка — правило и сообщение
-  без номера строки (сдвиг кода её не меняет); для grep-инструментов — текст строки после «файл:строка:».
+  без номера строки (сдвиг кода её не меняет: убираются и «12:5», и «line 16» в тексте сообщения); для grep-инструментов —
+  группа (?P<msg>…) шаблона, без неё — текст строки после «файл:строка:».
   • новая находка (её нет в базе файла или её стало больше) — отказ, даже если другие в файле ушли;
   • старая база {файл: число} читается как раньше (сравнение по числу) и переписывается в новый вид при --update;
   • уменьшилось — заметка; с --strict — отказ, пока база не сжата --update;
@@ -28,19 +30,32 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.getcwd() if os.path.exists(os.path.join(os.path.dirname(HERE), "SKILL.md")) else os.path.dirname(HERE)
 CONFIG = os.path.join(ROOT, "scripts", "quality-tools.json")
 BASELINE = os.path.join(ROOT, "scripts", "quality-baseline.json")
-VERSION = "2026.12.07.1"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — предупреждение
+VERSION = "2026.12.07.4"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — предупреждение
 NPX = ["npx", "--no-install"]  # только то, что стоит в проекте: ничего не скачивать
 JSCPD_OUT = "{tmp}"           # в cmd jscpd подставляется временная папка отчёта
 
 # Отключения проверок прячут находку комментарием — считаем их, чтобы новое отключение тоже было ростом.
 SUPPRESS = (r"eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck|oxlint-disable|biome-ignore|type: *ignore|noqa|"
             r"pyright: *ignore|nolint|swiftlint:disable|@Suppress|NOSONAR|# *nosec")
+# Находка отключения — маркер и правило («noqa: F401», «eslint-disable-next-line no-undef»), а не вся строка: правка кода
+# на той же строке (переименование, формат) иначе давала «новое» + «ушло», а --update при росте базу не пишет — тупик.
+SUPPRESS_MSG = (r"(?:eslint|oxlint)-disable(?:-next-line|-line)?(?:\s+[\w@/,\s-]*?)?(?=\s*(?:--|\*/|$))"
+                r"|biome-ignore\S*(?:\s+[\w/]+)?|@ts-(?:ignore|expect-error|nocheck)|type:\s*ignore(?:\[[^\]]*\])?"
+                r"|noqa(?::\s*[A-Z0-9, ]*[A-Z0-9])?|pyright:\s*ignore(?:\[[^\]]*\])?|nolint(?::[\w,]+)?"
+                r"|swiftlint:disable(?::\S+)?(?:\s+\w+)*|@Suppress(?:Warnings)?(?:\([^)]*\))?|NOSONAR|#\s*nosec")
+# Отключение с причиной на той же строке — намеренное, не долг: «// eslint-disable-next-line x -- причина»,
+# «# noqa: F401 -- причина» (или «— причина», «  # причина»). Атомарная группа (?>…) не даёт регэкспу укоротить правило
+# («F40» вместо «F401»), чтобы обойти проверку причины.
+SUPPRESS_REASON = r"\s*(?:--|—|#)\s*\S"
+SUPPRESS_LINE = r"^(?P<file>[^:]+):\d+:.*?(?P<msg>(?>" + SUPPRESS_MSG + "))"
 BUILTIN = {
     "eslint": {"cmd": NPX + ["eslint", "-f", "json", "."], "parser": "eslint", "ok_codes": [0, 1]},
     # проект с references (корневой tsconfig с "files": []) — cmd: NPX + ["tsc", "-b", "--pretty", "false"]
     "tsc": {"cmd": NPX + ["tsc", "--noEmit", "--pretty", "false"], "pattern": r"^(?P<file>.+?)\(\d+,\d+\): error",
             "ok_codes": [0, 1, 2]},
-    "knip": {"cmd": NPX + ["knip", "--reporter", "json"], "parser": "knip", "ok_codes": [0, 1]},
+    # Node 26: «сырая передача» oxc-parser роняет knip в parseSync (пустой вывод — «не разобрать»); обычный разбор тот же.
+    "knip": {"cmd": NPX + ["knip", "--reporter", "json"], "parser": "knip", "ok_codes": [0, 1],
+             "env": {"KNIP_DISABLE_RAW_TRANSFER": "1"}},
     "jscpd": {"cmd": NPX + ["jscpd", "--reporters", "json", "--output", JSCPD_OUT, "--silent",
                             "--ignore", "**/node_modules/**,**/dist/**,**/build/**,**/.venv/**", "."], "parser": "jscpd",
               "ok_codes": [0, 1]},
@@ -53,9 +68,12 @@ BUILTIN = {
     "staticcheck": {"cmd": ["staticcheck", "./..."], "pattern": r"^(?P<file>[^:\s]+\.go):\d+:\d+: ", "ok_codes": [0, 1]},
     "swiftlint": {"cmd": ["swiftlint", "lint", "--quiet"], "pattern": r"^(?P<file>.+?\.swift):\d+(:\d+)?: (warning|error)",
                   "ok_codes": [0, 2]},
+    # База и конфиг храповика сами содержат тексты отключений — без исключения они находились бы после первого коммита.
     "suppressions": {"cmd": ["git", "grep", "-nIE", SUPPRESS, "--", ".", ":!scripts/quality_baseline.py",
+                             ":!scripts/quality-baseline.json", ":!scripts/quality-tools.json",
                              ":!scripts/complexity_guard*", ":!*.md"],
-                     "pattern": r"^(?P<file>[^:]+):\d+:", "ok_codes": [0, 1]},
+                     "pattern": SUPPRESS_LINE + "(?!" + SUPPRESS_REASON + ")",
+                     "explained": SUPPRESS_LINE + "(?=" + SUPPRESS_REASON + ")", "ok_codes": [0, 1]},
 }
 
 
@@ -131,6 +149,7 @@ def finding_key(text):
     """Находка без номеров строк и колонок, пути к проекту и лишних пробелов — чтобы сдвиг кода и другая машина (CI)
     её не меняли."""
     text = re.sub(r"\b\d+:\d+\b|\(\d+,\d+\)", "", str(text).replace(ROOT + os.sep, ""))
+    text = re.sub(r"\bline \d+\b", "line N", text)  # «from line 16», «defined on line 40» — ruff F402/F811, mypy
     return re.sub(r"\s+", " ", text).strip()[:300]
 
 
@@ -155,6 +174,18 @@ def to_root(path, cwd):
     return os.path.relpath(os.path.normpath(full), ROOT).replace(os.sep, "/")
 
 
+EXPLAINED = {}  # инструмент → сколько намеренных находок (поле "explained" в настройке)
+
+
+def install_hint(cwd, missing):
+    """Команда установки, если инструмент ждали в node_modules (свежий клон или ворктри без npm ci)."""
+    path = os.path.join(cwd, str(missing or ""))
+    if "node_modules" not in path.split(os.sep):
+        return ""
+    pkg = os.path.relpath(path.split(os.sep + "node_modules")[0], ROOT)
+    return ": выполни npm ci" + ("" if pkg == "." else f" --prefix {pkg}")
+
+
 def run_tool(name, spec):
     """{файл: {находка: сколько раз}}. Отказ, если инструмент упал или его вывод не разобрать."""
     cwd = os.path.join(ROOT, spec.get("cwd", "."))
@@ -162,9 +193,9 @@ def run_tool(name, spec):
     with tempfile.TemporaryDirectory() as tmp:
         cmd = [a.replace(JSCPD_OUT, tmp) for a in spec["cmd"]]
         try:
-            res = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+            res = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, env={**os.environ, **spec.get("env", {})})
         except FileNotFoundError as e:
-            sys.exit(f"✗ quality [{name}]: не найдено {e.filename} — инструмент не установлен")
+            sys.exit(f"✗ quality [{name}]: не найдено {e.filename} — инструмент не установлен{install_hint(cwd, e.filename)}")
         try:
             files = parser(res.stdout, tmp)
         except (ValueError, KeyError, OSError) as e:
@@ -172,6 +203,8 @@ def run_tool(name, spec):
     if res.returncode not in spec.get("ok_codes", [0]):
         sys.exit(f"✗ quality [{name}]: код выхода {res.returncode} — инструмент упал (находок разобрано: {len(files)}): "
                  f"{res.stderr.strip()[-500:]}")
+    if "explained" in spec:  # намеренные (с причиной) — не находки, только число для отчёта
+        EXPLAINED[name] = len(re.findall(spec["explained"], res.stdout, re.M))
     counts = {}
     for f, text in files:
         per_file = counts.setdefault(to_root(f, cwd), {})
@@ -215,6 +248,8 @@ def compare(name, base, cur):
 def report(results, n):
     for name, cur in results.items():
         print(f"quality [{name}] — находок {sum(map(total, cur.values()))} в {len(cur)} файлах")
+        if EXPLAINED.get(name):
+            print(f"  + намеренных (с причиной в коде): {EXPLAINED[name]} — не долг, не трогать")
         for f, c in sorted(cur.items(), key=lambda kv: -total(kv[1]))[:n]:
             print(f"  {total(c):5d}  {f}")
 

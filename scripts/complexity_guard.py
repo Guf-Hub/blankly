@@ -20,7 +20,7 @@ python3 scripts/complexity_guard.py --report [N] N самых сложных ф�
 """
 import csv, fnmatch, io, json, os, re, shutil, subprocess, sys
 
-VERSION = "2026.12.07.1"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — предупреждение
+VERSION = "2026.12.07.2"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — предупреждение
 LIMITS = {"ccn": 15, "nesting": 4}
 EXCLUDE = ["*/node_modules/*", "*/.git/*", "*/vendor/*", "*/dist/*", "*/dist-*/*", "*/build/*", "*/.next/*", "*/Pods/*",
            "*/.venv/*", "*/venv/*", "*/__pycache__/*", "*/DerivedData/*", "*/.build/*", "*.min.js", "*.d.ts",
@@ -67,13 +67,35 @@ def lizard_cmd():
     sys.exit("✗ complexity: нет lizard — pipx install lizard (или uv: uvx lizard)")
 
 
+def has_eslint(d):
+    return os.path.exists(os.path.join(d, "node_modules", "eslint", "package.json"))
+
+
+def project_dirs():
+    """Корень и подпапки первого уровня — там ищется eslint."""
+    return [ROOT] + sorted(os.path.join(ROOT, d) for d in os.listdir(ROOT) if os.path.isdir(os.path.join(ROOT, d)))
+
+
 def eslint_dir():
     """Папка, где лежит node_modules/eslint: COMPLEXITY_ESLINT_FROM, корень или подпапка первого уровня."""
-    has = lambda d: os.path.exists(os.path.join(d, "node_modules", "eslint", "package.json"))
     env = os.environ.get("COMPLEXITY_ESLINT_FROM")
-    subdirs = sorted(os.path.join(ROOT, d) for d in os.listdir(ROOT) if os.path.isdir(os.path.join(ROOT, d)))
-    found = next((d for d in ([env] if env else []) + [ROOT] + subdirs if has(d)), None)
+    found = next((d for d in ([env] if env else []) + project_dirs() if has_eslint(d)), None)
     return found if found and os.path.exists(ESLINT_GUARD) else None
+
+
+def eslint_missing_hint():
+    """eslint записан в package.json, но не установлен (свежий клон, ворктри) — что выполнить; иначе None."""
+    for d in project_dirs():
+        try:
+            with open(os.path.join(d, "package.json"), encoding="utf-8") as fh:
+                declared = '"eslint"' in fh.read()
+        except OSError:
+            continue
+        if declared and not has_eslint(d):
+            rel = os.path.relpath(d, ROOT)
+            cmd = "npm ci" if rel == "." else f"npm ci --prefix {rel}"
+            return f"⚠ complexity: eslint есть в {rel}/package.json, но не установлен — JS/TS пока считает lizard (занижает). Поставь: {cmd}"
+    return None
 
 
 def eslint_has_ts(d):
@@ -84,8 +106,13 @@ def eslint_has_ts(d):
 
 def eslint_ext(args):
     """Расширения, которые считает ESLint: все JS/TS; без TS-парсера — только JS (TS уходит lizard); нет ESLint — ничего."""
-    d = None if "--no-js" in args else eslint_dir()
+    if "--no-js" in args:
+        return ()
+    d = eslint_dir()
     if d is None:
+        hint = os.path.exists(ESLINT_GUARD) and eslint_missing_hint()
+        if hint:
+            print(hint, file=sys.stderr)
         return ()
     return JS_EXT if eslint_has_ts(d) else tuple(e for e in JS_EXT if e not in TS_EXT)
 
