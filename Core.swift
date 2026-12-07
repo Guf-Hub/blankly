@@ -656,22 +656,37 @@ private func copyTemplateItem(from src: URL, to dst: URL, name: String, now: Dat
     var isDir: ObjCBool = false
     fm.fileExists(atPath: src.path, isDirectory: &isDir)
     if isDir.boolValue {
-        try fm.createDirectory(at: dst, withIntermediateDirectories: false)
-        started = true
-        for item in try fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil) where item.lastPathComponent != ".DS_Store" {
-            let child = fillVars(item.lastPathComponent, name: name, now: now).replacingOccurrences(of: "/", with: "-")
-            var inner = false // внутри своей папки: убирать будет верхний вызов
-            try copyTemplateItem(from: item, to: dst.appendingPathComponent(child), name: name, now: now, started: &inner)
-        }
+        try copyTemplateFolder(from: src, to: dst, name: name, now: now, started: &started)
     } else {
-        try fm.copyItem(at: src, to: dst)
-        started = true
-        // переменные — только в небольших файлах: шаблон с {date} — это текст, а большой файл незачем читать в память
-        guard ((try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) <= maxFillSize else { return }
-        let data = try Data(contentsOf: dst)
-        let filled = fillData(data, name: name, now: now, rtf: dst.pathExtension.lowercased() == "rtf")
-        if filled != data { try filled.write(to: dst) } // запись поверх сохраняет права файла
+        try copyTemplateFile(from: src, to: dst, name: name, now: now, started: &started)
     }
+}
+
+private func copyTemplateFolder(from src: URL, to dst: URL, name: String, now: Date, started: inout Bool) throws {
+    let fm = FileManager.default
+    try fm.createDirectory(at: dst, withIntermediateDirectories: false)
+    started = true
+    let items = try fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil)
+    for item in items where item.lastPathComponent != ".DS_Store" {
+        var inner = false // внутри своей папки: убирать будет верхний вызов
+        try copyTemplateItem(from: item, to: dst.appendingPathComponent(templateChildName(item, name: name, now: now)),
+                             name: name, now: now, started: &inner)
+    }
+}
+
+// Имя файла внутри папки-шаблона с подставленными переменными; "/" из {name} не даёт уйти в подпапку
+private func templateChildName(_ item: URL, name: String, now: Date) -> String {
+    fillVars(item.lastPathComponent, name: name, now: now).replacingOccurrences(of: "/", with: "-")
+}
+
+private func copyTemplateFile(from src: URL, to dst: URL, name: String, now: Date, started: inout Bool) throws {
+    try FileManager.default.copyItem(at: src, to: dst)
+    started = true
+    // переменные — только в небольших файлах: шаблон с {date} — это текст, а большой файл незачем читать в память
+    guard ((try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) <= maxFillSize else { return }
+    let data = try Data(contentsOf: dst)
+    let filled = fillData(data, name: name, now: now, rtf: dst.pathExtension.lowercased() == "rtf")
+    if filled != data { try filled.write(to: dst) } // запись поверх сохраняет права файла
 }
 
 // Строка внутри "…" в AppleScript: экранируем \ и "

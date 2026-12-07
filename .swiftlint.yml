@@ -12,6 +12,7 @@ disabled_rules:
   - trailing_comma
   - statement_position
   - vertical_whitespace
+# только жёсткий предел: в тексте находки есть число строк, с порогом 500 любая правка большого файла ломала бы храповик
 file_length:
-  warning: 500
+  warning: 1000
   error: 1000

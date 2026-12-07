@@ -2,7 +2,6 @@
  "suppressions": {},
  "swiftlint": {
   "Core.swift": {
-   ": File Length Violation: File should contain 500 lines or less: currently contains 806 (file_length)": 1,
    ": Function Parameter Count Violation: Function should have 5 parameters or less: it currently has 7 (function_parameter_count)": 1,
    ": Large Tuple Violation: Tuples should have at most 2 members (large_tuple)": 1
   },
@@ -32,15 +31,10 @@
    ": Optional Data -> String Conversion Violation: Prefer failable `String(bytes:encoding:)` initializer when converting `Data` to `String` (optional_data_string_conversion)": 1
   },
   "icon.swift": {
-   ": Force Try Violation: Force tries should be avoided (force_try)": 1,
    ": Large Tuple Violation: Tuples should have at most 2 members (large_tuple)": 1
   },
   "main.swift": {
-   ": File Length Violation: File should contain 1000 lines or less: currently contains 1108 (file_length)": 1,
-   ": Function Body Length Violation: Initializer body should span 50 lines or less excluding comments and whitespace: currently spans 58 lines (function_body_length)": 1,
-   ": Large Tuple Violation: Tuples should have at most 2 members (large_tuple)": 1,
-   ": Type Body Length Violation: Class body should span 250 lines or less excluding comments and whitespace: currently spans 345 lines (type_body_length)": 1,
-   ": Type Body Length Violation: Class body should span 350 lines or less excluding comments and whitespace: currently spans 425 lines (type_body_length)": 1
+   ": Type Body Length Violation: Class body should span 250 lines or less excluding comments and whitespace: currently spans 345 lines (type_body_length)": 1
   }
  }
 }

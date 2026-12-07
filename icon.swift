@@ -93,5 +93,6 @@ NSBezierPath(roundedRect: NSRect(x: cr.midX - len / 2, y: cr.midY - bar / 2, wid
 NSBezierPath(roundedRect: NSRect(x: cr.midX - bar / 2, y: cr.midY - len / 2, width: bar, height: len), xRadius: bar / 2, yRadius: bar / 2).fill()
 
 NSGraphicsContext.restoreGraphicsState()
-try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
+guard let png = rep.representation(using: .png, properties: [:]) else { fputs("icon: PNG не собрался\n", stderr); exit(1) }
+do { try png.write(to: URL(fileURLWithPath: out)) } catch { fputs("icon: \(error)\n", stderr); exit(1) }
 print("ok", out)
