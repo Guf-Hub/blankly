@@ -1,0 +1,40 @@
+{
+ "suppressions": {},
+ "swiftlint": {
+  "Core.swift": {
+   ": Function Parameter Count Violation: Function should have 5 parameters or less: it currently has 7 (function_parameter_count)": 1,
+   ": Large Tuple Violation: Tuples should have at most 2 members (large_tuple)": 1
+  },
+  "FormatOrder.swift": {
+   ": Large Tuple Violation: Tuples should have at most 2 members (large_tuple)": 1
+  },
+  "Tests/Check.swift": {
+   ": Force Try Violation: Force tries should be avoided (force_try)": 1
+  },
+  "Tests/CreationTests.swift": {
+   ": Force Try Violation: Force tries should be avoided (force_try)": 16,
+   ": Optional Data -> String Conversion Violation: Prefer failable `String(bytes:encoding:)` initializer when converting `Data` to `String` (optional_data_string_conversion)": 1
+  },
+  "Tests/NamesTests.swift": {
+   ": Force Try Violation: Force tries should be avoided (force_try)": 1
+  },
+  "Tests/ReviewFixesTests.swift": {
+   ": Force Try Violation: Force tries should be avoided (force_try)": 16,
+   ": Function Body Length Violation: Function body should span 50 lines or less excluding comments and whitespace: currently spans 61 lines (function_body_length)": 1
+  },
+  "Tests/ReviewRestTests.swift": {
+   ": Force Try Violation: Force tries should be avoided (force_try)": 10,
+   ": Function Body Length Violation: Function body should span 50 lines or less excluding comments and whitespace: currently spans 92 lines (function_body_length)": 1
+  },
+  "Tests/TemplatesTests.swift": {
+   ": Force Try Violation: Force tries should be avoided (force_try)": 1,
+   ": Optional Data -> String Conversion Violation: Prefer failable `String(bytes:encoding:)` initializer when converting `Data` to `String` (optional_data_string_conversion)": 1
+  },
+  "icon.swift": {
+   ": Large Tuple Violation: Tuples should have at most 2 members (large_tuple)": 1
+  },
+  "main.swift": {
+   ": Type Body Length Violation: Class body should span 250 lines or less excluding comments and whitespace: currently spans 345 lines (type_body_length)": 1
+  }
+ }
+}

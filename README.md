@@ -174,7 +174,8 @@ The first build downloads [Sparkle](https://github.com/sparkle-project/Sparkle) 
 
 | File | What's in it |
 |---|---|
-| `main.swift` | The app: menu, file creation, shortcuts, Settings and Formats windows |
+| `main.swift` | The app: menu, file creation, shortcuts |
+| `SettingsWindow.swift` | Settings and Formats windows |
 | `Core.swift` | Logic without UI: strings in 7 languages, names, templates and variables, clipboard, shortcut conflicts |
 | `Formats.swift` | The list of built-in formats (shared with the Finder extension) |
 | `FormatOrder.swift` | Format order and hiding (shared with the Finder extension) |
@@ -189,6 +190,8 @@ Notes for AI coding agents: [AGENTS.md](AGENTS.md).
 ### Tests
 
 `zsh test.sh` compiles everything except `main.swift` (logic, format list, format order, languages and the Finder extension) with `Tests/*.swift` using plain `swiftc` (no Xcode project) and exits non-zero on any failure. It checks name numbering, shortcut conflicts, that every string exists in every language, the format order, that the longest names fit the Formats window, templates and their variables (including folder templates), and that every Office template is a valid zip. CI runs it and a full build on each pull request.
+
+Quality guards (also in CI, `test` job): `python3 scripts/complexity_guard.py` keeps function complexity (lizard: branches ≤ 15, nesting ≤ 4) and `python3 scripts/quality_baseline.py` keeps SwiftLint findings (`.swiftlint.yml`) and `swiftlint:disable` comments from growing; both compare against baselines in `scripts/`. After a cleanup shrink the baselines with `--update`; `--report 20` lists the worst files. Needs `brew install swiftlint` and `pipx install lizard`.
 
 ## Contributing
 
