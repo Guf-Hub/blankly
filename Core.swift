@@ -566,6 +566,11 @@ func freeURL(in dir: URL, base: String, ext: String) -> URL {
     return url
 }
 
+// «/» и «:» в имени файла недопустимы (путь) — заменяем дефисом
+func noPathChars(_ s: String) -> String {
+    s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+}
+
 // Имя из поля ввода → безопасное имя файла без расширения
 func cleanBase(_ typed: String, ext: String, fallback: String) -> String {
     var s = typed.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -573,7 +578,7 @@ func cleanBase(_ typed: String, ext: String, fallback: String) -> String {
         // «Заметки .txt» → «Заметки», а не «Заметки »
         s = String(s.dropLast(ext.count + 1)).trimmingCharacters(in: .whitespaces)
     }
-    s = s.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+    s = noPathChars(s)
     while s.hasPrefix(".") { s.removeFirst() } // не делаем скрытые файлы
     return s.isEmpty ? fallback : s
 }
@@ -621,11 +626,17 @@ func fillData(_ data: Data, name: String, now: Date = Date(), rtf: Bool = false)
 // Dot-шаблон (.env, .gitignore, .vscode): имя с точкой в начале и есть суть, новый файл получает его целиком
 func isDotTemplate(_ url: URL) -> Bool { url.lastPathComponent.hasPrefix(".") }
 
-// Имя нового файла из dot-шаблона для freeURL: .env → (".env", ""), .env.example → (".env", "example"),
-// папка .vscode → (".vscode", ""). Занятое имя freeURL нумерует: «.env 1», «.env 1.example»
-func dotTemplateName(_ t: URL) -> (base: String, ext: String) {
-    let ext = isFolder(t) ? "" : t.pathExtension
-    return (ext.isEmpty ? t.lastPathComponent : t.deletingPathExtension().lastPathComponent, ext)
+// Имя для freeURL: .env → (".env", ""), .env.local → (".env", "local"), папка .vscode → (".vscode", "").
+// Занятое имя freeURL нумерует: «.env 1», «.env 1.local»
+func splitDotName(_ name: String, folder: Bool) -> (base: String, ext: String) {
+    let ext = folder ? "" : (name as NSString).pathExtension
+    return (ext.isEmpty ? name : (name as NSString).deletingPathExtension, ext)
+}
+
+// Имя из окна для dot-шаблона: точку в начале оставляем (cleanBase её срезает); пусто или одни точки — имя шаблона
+func cleanDotName(_ typed: String, fallback: String) -> String {
+    let s = noPathChars(typed.trimmingCharacters(in: .whitespacesAndNewlines))
+    return s.allSatisfy { $0 == "." } ? fallback : s
 }
 
 // Служебное в папке шаблонов: не шаблоны, хоть и начинаются с точки.

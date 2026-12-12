@@ -34,7 +34,7 @@
    ": Large Tuple Violation: Tuples should have at most 2 members (large_tuple)": 1
   },
   "main.swift": {
-   ": Type Body Length Violation: Class body should span 250 lines or less excluding comments and whitespace: currently spans 331 lines (type_body_length)": 1
+   ": Type Body Length Violation: Class body should span 250 lines or less excluding comments and whitespace: currently spans 320 lines (type_body_length)": 1
   }
  }
 }
