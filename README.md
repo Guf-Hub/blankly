@@ -56,7 +56,7 @@ Then choose **New Folder** or a file format, type a name and press Enter. The na
 
 This is also how to add formats only their own app can create — Photoshop, AutoCAD, a video editor project: create an empty document in that app and save it into the Templates folder.
 
-**Dot-file templates.** Files and folders whose name starts with a dot — `.env`, `.gitignore`, `.editorconfig`, `.vscode` — work as templates too. Blankly doesn't ask for a name: the new file gets the template's name (`.env 1` if `.env` is already there). Finder hides such files by default; press **⌘⇧.** to show them.
+**Dot-file templates.** Files and folders whose name starts with a dot — `.env`, `.gitignore`, `.editorconfig`, `.vscode` — work as templates too. The name dialog shows the template's name with the part after the dot selected: press Enter to keep it, or type `.env.local`. The leading dot stays (`.env 1` if `.env` is already there). Finder hides such files by default; press **⌘⇧.** to show them.
 
 **Variables in templates.** In a template's file name and inside text templates (UTF-8), Blankly replaces `{date}` with `2026-11-05`, `{time}` with `14-30` and `{name}` with the name you typed. For a template folder this applies to the names of files inside it as well. Binary files (such as `.docx`) are copied untouched. The name suggested in the name dialog is the template's own name with `{date}` and `{time}` filled in.
 

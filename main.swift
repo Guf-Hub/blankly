@@ -148,10 +148,10 @@ func shortcutConflict(code: UInt32, mods: UInt32, owner: String) -> String? {
 // Поле имени: при фокусе выделяет только имя без расширения, как Finder.
 // Выделять в момент фокуса, а не через async: иначе, когда окно получает фокус позже, AppKit выделяет всё.
 final class NameField: NSTextField {
-    var nameLength = 0
+    var selection = NSRange(location: 0, length: 0)
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
-        if ok { currentEditor()?.selectedRange = NSRange(location: 0, length: nameLength) }
+        if ok { currentEditor()?.selectedRange = selection }
         return ok
     }
 }
@@ -457,23 +457,11 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
     // Окно с именем: поле заполнено и выделено (без расширения), Enter — создать, Esc — отмена.
     func askName(ext: String, fallback: String) -> String? {
         if renameInFinder { return fallback } // имя зададут в Finder (startRename)
-        let a = NSAlert()
-        a.messageText = ext.isEmpty ? L("askFolder") : L("askFile")
-        // полный путь (~/…), а не только имя: папку могла прислать ссылка blankly://, и имя одно ничего не говорит
-        a.informativeText = String(format: L("askWhere"), isDesktop(targetDir) ? L("desktop")
-                                   : (targetDir.path as NSString).abbreviatingWithTildeInPath)
-        a.icon = ext.isEmpty ? NSWorkspace.shared.icon(for: .folder)
+        let icon = ext.isEmpty ? NSWorkspace.shared.icon(for: .folder)
             : UTType(filenameExtension: ext).map { NSWorkspace.shared.icon(for: $0) }
-        a.addButton(withTitle: L("create"))
-        a.addButton(withTitle: L("cancel"))
-        let field = NameField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.stringValue = ext.isEmpty ? fallback : "\(fallback).\(ext)"
-        field.nameLength = (fallback as NSString).length
-        a.accessoryView = field
-        a.window.initialFirstResponder = field
-        NSApp.activate(ignoringOtherApps: true)
-        guard a.runModal() == .alertFirstButtonReturn else { return nil }
-        return cleanBase(field.stringValue, ext: ext, fallback: fallback)
+        guard let typed = runNameAlert(folder: ext.isEmpty, icon: icon, text: ext.isEmpty ? fallback : "\(fallback).\(ext)",
+                                       select: NSRange(location: 0, length: (fallback as NSString).length)) else { return nil }
+        return cleanBase(typed, ext: ext, fallback: fallback)
     }
 
     // Включить переименование выделенного в Finder: нажать за пользователя Enter.
@@ -613,11 +601,37 @@ extension App {
         }
     }
 
-    // Dot-шаблон: имя не спрашиваем — оно и есть суть (.env, .gitignore). Переименование в Finder не включаем:
+    // Окно имени: текст в поле, выделено select; Enter — создать, Esc — отмена (nil)
+    func runNameAlert(folder: Bool, icon: NSImage?, text: String, select: NSRange) -> String? {
+        let a = NSAlert()
+        a.messageText = folder ? L("askFolder") : L("askFile")
+        // полный путь (~/…), а не только имя: папку могла прислать ссылка blankly://, и имя одно ничего не говорит
+        a.informativeText = String(format: L("askWhere"), isDesktop(targetDir) ? L("desktop")
+                                   : (targetDir.path as NSString).abbreviatingWithTildeInPath)
+        a.icon = icon
+        a.addButton(withTitle: L("create"))
+        a.addButton(withTitle: L("cancel"))
+        let field = NameField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = text
+        field.selection = select
+        a.accessoryView = field
+        a.window.initialFirstResponder = field
+        NSApp.activate(ignoringOtherApps: true)
+        return a.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
+    // Dot-шаблон: в окне имя шаблона целиком (.env), выделено то, что после точки, — Enter оставит как есть,
+    // можно дописать .env.local; точку в начале не срезаем. Переименование в Finder не включаем:
     // скрытый файл Finder может не показать, и Enter ушёл бы в чужое выделение
     func createFromDotTemplate(_ template: URL) {
-        let (raw, ext) = dotTemplateName(template)
-        let base = fillVars(raw, name: "") // {date} и {time} в имени — как у остальных шаблонов
+        let name = fillVars(template.lastPathComponent, name: ""), folder = isFolder(template) // {date} и {time} — как у всех
+        let dir = targetDir, point = clickPoint
+        let select = NSRange(location: 1, length: max(0, (splitDotName(name, folder: folder).base as NSString).length - 1))
+        guard let typed = renameInFinder ? name
+                : runNameAlert(folder: folder, icon: NSWorkspace.shared.icon(forFile: template.path), text: name, select: select)
+        else { return }
+        targetDir = dir; clickPoint = point // пока окно было открыто, сочетание могли нажать снова
+        let (base, ext) = splitDotName(cleanDotName(typed, fallback: name), folder: folder)
         if let url = create(ext: ext, base: base, in: targetDir, template: template) {
             reveal(url, rename: false)
         } else {
