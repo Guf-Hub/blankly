@@ -12,6 +12,7 @@ testDefaultHidden()
 testCreation()
 testTemplateLinksAndFormatList()
 testReviewFixes()
+testDotTemplates()
 testReviewRest()
 testTemplates(dir: templatesDir)
 

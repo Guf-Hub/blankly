@@ -8,7 +8,7 @@
 Create a new file or folder right where you are on macOS.<br>
 Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>N</kbd>, pick a format, type a name.
 
-<a href="https://github.com/Guf-Hub/blankly/releases/latest"><b>⬇ Download for macOS</b></a> &nbsp;·&nbsp; <a href="#support">♥ Support</a> &nbsp;·&nbsp; <b>English</b> | <a href="docs/README.ru.md">Русский</a>
+<a href="https://github.com/Guf-Hub/blankly/releases/latest"><b>⬇ Download for macOS</b></a> &nbsp;·&nbsp; <a href="https://guf-hub.github.io/blankly/">🌐 Website</a> &nbsp;·&nbsp; <a href="#support">♥ Support</a> &nbsp;·&nbsp; <b>English</b> | <a href="docs/README.ru.md">Русский</a>
 
 <a href="https://github.com/Guf-Hub/blankly/releases/latest"><img src="https://img.shields.io/github/v/release/Guf-Hub/blankly?label=version" alt="version"></a>
 <a href="https://github.com/Guf-Hub/blankly/releases"><img src="https://img.shields.io/github/downloads/Guf-Hub/blankly/Blankly.dmg?label=installs" alt="installs"></a>
@@ -56,6 +56,8 @@ Then choose **New Folder** or a file format, type a name and press Enter. The na
 
 This is also how to add formats only their own app can create — Photoshop, AutoCAD, a video editor project: create an empty document in that app and save it into the Templates folder.
 
+**Dot-file templates.** Files and folders whose name starts with a dot — `.env`, `.gitignore`, `.editorconfig`, `.vscode` — work as templates too. Blankly doesn't ask for a name: the new file gets the template's name (`.env 1` if `.env` is already there). Finder hides such files by default; press **⌘⇧.** to show them.
+
 **Variables in templates.** In a template's file name and inside text templates (UTF-8), Blankly replaces `{date}` with `2026-11-05`, `{time}` with `14-30` and `{name}` with the name you typed. For a template folder this applies to the names of files inside it as well. Binary files (such as `.docx`) are copied untouched. The name suggested in the name dialog is the template's own name with `{date}` and `{time}` filled in.
 
 **From Clipboard.** If the clipboard holds text or an image, the menu has **From Clipboard…** (also in the Finder right-click menu). Text becomes `.txt`; valid JSON (an object or array) becomes `.json`; text starting with `<!DOCTYPE` or `<html` becomes `.html`. An image becomes `.png`. Blankly then asks for a name (default *From Clipboard*) and saves the file.
@@ -74,7 +76,7 @@ Open the menu (Control + Option + N) → **Settings…** at the bottom.
 | Open file right after creating | Off by default. When on, a new file opens in its default app. A folder is only selected in Finder. If nothing can open the file, it is just selected. |
 | Don't ask for a name — rename in Finder | Off by default. When on, the file is created at once and Finder starts renaming it, as with its own New Folder. Needs the Accessibility permission (macOS asks once). |
 | Check for updates daily | See [Updates](#updates). |
-| Templates Folder… / Change… | The path above the buttons shows where your templates are. **Templates Folder…** opens it. **Change…** picks another folder, for example one in iCloud Drive to share templates between Macs; templates you already have are copied there. |
+| Templates Folder… / Change… | The path above the buttons shows where your templates are. **Templates Folder…** opens it. **Change…** picks another folder, for example one in iCloud Drive to share templates between Macs; templates you already have are copied there, dot-files included. |
 
 ## Finder
 
@@ -189,7 +191,7 @@ Notes for AI coding agents: [AGENTS.md](AGENTS.md).
 
 ### Tests
 
-`zsh test.sh` compiles everything except `main.swift` (logic, format list, format order, languages and the Finder extension) with `Tests/*.swift` using plain `swiftc` (no Xcode project) and exits non-zero on any failure. It checks name numbering, shortcut conflicts, that every string exists in every language, the format order, that the longest names fit the Formats window, templates and their variables (including folder templates), and that every Office template is a valid zip. CI runs it and a full build on each pull request.
+`zsh test.sh` compiles everything except `main.swift` (logic, format list, format order, languages and the Finder extension) with `Tests/*.swift` using plain `swiftc` (no Xcode project) and exits non-zero on any failure. It checks name numbering, shortcut conflicts, that every string exists in every language, the format order, that the longest names fit the Formats window, templates and their variables (including folder and dot-file templates), and that every Office template is a valid zip. CI runs it and a full build on each pull request.
 
 Quality guards (also in CI, `test` job): `python3 scripts/complexity_guard.py` keeps function complexity (lizard: branches ≤ 15, nesting ≤ 4) and `python3 scripts/quality_baseline.py` keeps SwiftLint findings (`.swiftlint.yml`) and `swiftlint:disable` comments from growing; both compare against baselines in `scripts/`. After a cleanup shrink the baselines with `--update`; `--report 20` lists the worst files. Needs `brew install swiftlint` and `pipx install lizard`.
 
