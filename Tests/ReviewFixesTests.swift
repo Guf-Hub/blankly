@@ -28,7 +28,8 @@ func testReviewFixes() {
 
     withTempDir { dir in
         let fm = FileManager.default
-        // свои шаблоны: папка, файл с расширением, ссылки на них — да; без расширения, скрытый, битая ссылка — нет
+        // свои шаблоны: папка, файл с расширением, ссылки на них — да; без расширения, битая ссылка — нет
+        // (dot-шаблоны вроде .скрытый.txt — в DotTemplatesTests.swift)
         let tdir = dir.appendingPathComponent("Templates"), far = dir.appendingPathComponent("far")
         try! fm.createDirectory(at: tdir.appendingPathComponent("Папка"), withIntermediateDirectories: true)
         try! fm.createDirectory(at: far.appendingPathComponent("Проект"), withIntermediateDirectories: true)
@@ -39,7 +40,7 @@ func testReviewFixes() {
         try! fm.createSymbolicLink(at: tdir.appendingPathComponent("ссылка-папка"), withDestinationURL: far.appendingPathComponent("Проект"))
         try! fm.createSymbolicLink(at: tdir.appendingPathComponent("ссылка.md"), withDestinationURL: far.appendingPathComponent("Письмо.md"))
         try! fm.createSymbolicLink(at: tdir.appendingPathComponent("битая.md"), withDestinationURL: far.appendingPathComponent("нет.md"))
-        eq(templateItems(in: tdir).map(\.lastPathComponent), ["Отчёт.txt", "Папка", "Письмо.md", "Проект"], "список шаблонов")
+        eq(templateItems(in: tdir).map(\.lastPathComponent).filter { !$0.hasPrefix(".") }, ["Отчёт.txt", "Папка", "Письмо.md", "Проект"], "список шаблонов")
 
         // имя успели занять между выбором и копией: копия не начинается, чужое цело
         let tpl = dir.appendingPathComponent("tpl")

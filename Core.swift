@@ -618,15 +618,42 @@ func fillData(_ data: Data, name: String, now: Date = Date(), rtf: Bool = false)
     return Data(fillVars(text, name: name, now: now, rtf: rtf).utf8)
 }
 
-// Шаблоны в папке: папки и файлы с расширением, по имени. Ссылка (symlink) на файл или папку — тоже шаблон:
+// Dot-шаблон (.env, .gitignore, .vscode): имя с точкой в начале и есть суть, новый файл получает его целиком
+func isDotTemplate(_ url: URL) -> Bool { url.lastPathComponent.hasPrefix(".") }
+
+// Имя нового файла из dot-шаблона для freeURL: .env → (".env", ""), .env.example → (".env", "example"),
+// папка .vscode → (".vscode", ""). Занятое имя freeURL нумерует: «.env 1», «.env 1.example»
+func dotTemplateName(_ t: URL) -> (base: String, ext: String) {
+    let ext = isFolder(t) ? "" : t.pathExtension
+    return (ext.isEmpty ? t.lastPathComponent : t.deletingPathExtension().lastPathComponent, ext)
+}
+
+// Служебное в папке шаблонов: не шаблоны, хоть и начинаются с точки.
+// .icloud — файл iCloud Drive, ещё не скачанный на этот мак; .git — папка шаблонов под git
+private func isSystemJunk(_ name: String) -> Bool {
+    [".DS_Store", ".localized", ".git", ".Trash", ".Trashes"].contains(name) || name.hasPrefix("._") || name.hasSuffix(".icloud")
+}
+
+// Скрытое флагом Finder (не dot-имя) в шаблоны не берём, dot-файлы — берём
+private func isTemplateCandidate(_ url: URL) -> Bool {
+    let name = url.lastPathComponent
+    if name.hasPrefix(".") { return !isSystemJunk(name) }
+    return (try? url.resourceValues(forKeys: [.isHiddenKey]).isHidden) != true
+}
+
+// Всё, что в папке может быть шаблоном (без служебного); общий отбор для списка и переноса папки («Изменить…»)
+func templateCandidates(in dir: URL) -> [URL] {
+    ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).filter(isTemplateCandidate)
+}
+
+// Шаблоны в папке: папки, файлы с расширением и dot-файлы, по имени. Ссылка (symlink) на файл или папку — тоже шаблон:
 // в списке она уже раскрыта, поэтому копируется то, на что ссылается.
 func templateItems(in dir: URL) -> [URL] {
-    let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-    return items
+    templateCandidates(in: dir)
         .map { $0.resolvingSymlinksInPath() }
         .filter {
             let r = try? $0.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
-            return r?.isDirectory == true || (r?.isRegularFile == true && !$0.pathExtension.isEmpty)
+            return r?.isDirectory == true || (r?.isRegularFile == true && (!$0.pathExtension.isEmpty || isDotTemplate($0)))
         }
         .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 }

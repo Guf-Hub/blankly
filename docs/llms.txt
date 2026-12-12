@@ -5,7 +5,7 @@
 - Finder has no built-in command to create an empty file; Blankly adds one to the right-click menu and the Finder toolbar.
 - Outside Finder the shortcut creates the file on the Desktop under the cursor.
 - Office and iWork files are valid empty documents; scripts get a `#!` line and are executable.
-- Custom templates: any file or folder in the templates folder appears in the menu; `{date}`, `{time}` and `{name}` are replaced.
+- Custom templates: any file or folder in the templates folder appears in the menu; `{date}`, `{time}` and `{name}` are replaced; dot-files like `.env` and `.gitignore` work too.
 - Can save clipboard text or an image as a file.
 - Per-format shortcuts, 7 languages, updates via Sparkle, no analytics.
 - Install: download Blankly.dmg or `brew install --cask guf-hub/tap/blankly`. Not notarized yet: on first launch use System Settings → Privacy & Security → Open Anyway.

@@ -331,24 +331,6 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         menu.popUp(positioning: nil, at: menuPoint(for: menu.size), in: nil)
     }
 
-    // Свои шаблоны — те, что есть чем открыть (папки — всегда). Программу спрашиваем по самому файлу:
-    // по одному расширению macOS не находит программу для пакетов (.rtfd), их тип — не «файл с данными»
-    func addTemplateItems(to menu: NSMenu) {
-        let mine = userTemplates().filter { isFolder($0) || NSWorkspace.shared.urlForApplication(toOpen: $0) != nil }
-        if !mine.isEmpty {
-            menu.addItem(.separator())
-            let h = NSMenuItem(title: L("myTemplates"), action: nil, keyEquivalent: "")
-            h.isEnabled = false
-            menu.addItem(h)
-            for t in mine {
-                let it = item(isFolder(t) ? t.lastPathComponent : t.deletingPathExtension().lastPathComponent + " (.\(t.pathExtension))",
-                              ext: t.pathExtension, icon: NSWorkspace.shared.icon(forFile: t.path))
-                it.representedObject = t
-                menu.addItem(it)
-            }
-        }
-    }
-
     // Из буфера, настройки, обновления, выход
     func addTailItems(to menu: NSMenu) {
         if Clipboard.hasContent(.general) {
@@ -404,6 +386,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         // representedObject: расширение (встроенный формат, "" — папка) или URL своего шаблона
         if sender.representedObject as? String == "clipboard" { pasteFromClipboard(); return }
         let template = sender.representedObject as? URL
+        if let template, isDotTemplate(template) { createFromDotTemplate(template); return }
         guard let ext = template.map({ isFolder($0) ? "" : $0.pathExtension }) ?? sender.representedObject as? String else { return }
         var fallback = ext.isEmpty ? L("folder") : L("base")
         if let template { // имя шаблона с датой и временем — подсказка в окне имени
@@ -431,11 +414,11 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
 
     // Созданное выделяем; если включено «открывать сразу» — файл ещё и открывается в программе по умолчанию
     // (нечем открыть — просто остаётся выделенным; папка всегда только выделяется)
-    func reveal(_ url: URL) {
+    func reveal(_ url: URL, rename: Bool = true) {
         let selected = select(url)
         // переименование важнее открытия: открытый файл увёл бы фокус из Finder.
         // Не выделилось — Enter не жмём: переименовался бы файл, выделенный раньше.
-        if renameInFinder { if selected { startRename() }; return }
+        if renameInFinder, rename { if selected { startRename() }; return }
         if openAfterCreate, !isFolder(url), NSWorkspace.shared.urlForApplication(toOpen: url) != nil {
             NSWorkspace.shared.open(url)
         }
@@ -604,6 +587,42 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             }
         }
         return failed
+    }
+}
+
+extension App {
+    // Свои шаблоны — те, что есть чем открыть (папки — всегда). Программу спрашиваем по самому файлу:
+    // по одному расширению macOS не находит программу для пакетов (.rtfd), их тип — не «файл с данными».
+    // Dot-шаблоны (.env, .gitignore) — всегда: это конфиги, их открывают редактором, а не по типу файла
+    func addTemplateItems(to menu: NSMenu) {
+        let mine = userTemplates().filter {
+            isFolder($0) || isDotTemplate($0) || NSWorkspace.shared.urlForApplication(toOpen: $0) != nil
+        }
+        if !mine.isEmpty {
+            menu.addItem(.separator())
+            let h = NSMenuItem(title: L("myTemplates"), action: nil, keyEquivalent: "")
+            h.isEnabled = false
+            menu.addItem(h)
+            for t in mine {
+                let whole = isFolder(t) || isDotTemplate(t) // имя целиком: «.env», а не «.env (.)»
+                let it = item(whole ? t.lastPathComponent : t.deletingPathExtension().lastPathComponent + " (.\(t.pathExtension))",
+                              ext: t.pathExtension, icon: NSWorkspace.shared.icon(forFile: t.path))
+                it.representedObject = t
+                menu.addItem(it)
+            }
+        }
+    }
+
+    // Dot-шаблон: имя не спрашиваем — оно и есть суть (.env, .gitignore). Переименование в Finder не включаем:
+    // скрытый файл Finder может не показать, и Enter ушёл бы в чужое выделение
+    func createFromDotTemplate(_ template: URL) {
+        let (raw, ext) = dotTemplateName(template)
+        let base = fillVars(raw, name: "") // {date} и {time} в имени — как у остальных шаблонов
+        if let url = create(ext: ext, base: base, in: targetDir, template: template) {
+            reveal(url, rename: false)
+        } else {
+            showFailure(base)
+        }
     }
 }
 

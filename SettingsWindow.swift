@@ -252,7 +252,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         guard panel.runModal() == .OK, let dir = panel.url,
               dir.standardizedFileURL != userTemplatesDir.standardizedFileURL else { return }
         let fm = FileManager.default
-        for item in (try? fm.contentsOfDirectory(at: userTemplatesDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] {
+        // dot-шаблоны (.env) переносим тоже, служебное (.DS_Store) — нет
+        for item in templateCandidates(in: userTemplatesDir) {
             let to = dir.appendingPathComponent(item.lastPathComponent)
             guard !fm.fileExists(atPath: to.path) else { continue }
             do { try fm.copyItem(at: item, to: to) }
