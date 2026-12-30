@@ -111,7 +111,7 @@ cat > "$OUT/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
-# подпись (сертификат из Связки ключей или SIGN_IDENTITY, иначе ad-hoc): см. sign.sh
+# подпись (ad-hoc, а с SIGN_IDENTITY — Developer ID): см. sign.sh
 zsh sign.sh sign "$OUT" build/obj/ext.entitlements
 
 # 4. Для раздачи: zip и DMG (окно «перетащите в Программы»)
