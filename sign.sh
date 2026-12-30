@@ -2,26 +2,37 @@
 # Подпись и нотаризация Blankly. Вызывается из build.sh и из workflow release-build.
 #   zsh sign.sh sign <Blankly.app> <ext.entitlements>   — подписать (изнутри наружу)
 #   zsh sign.sh notarize <Blankly.app> <версия>         — нотаризовать, staple, пересобрать zip и DMG
+#   zsh sign.sh make-cert                               — один раз: создать постоянный самоподписанный сертификат
 #
-# Без SIGN_IDENTITY подпись ad-hoc (как раньше), а нотаризация пропускается.
+# macOS помнит выданные разрешения (Finder, «Универсальный доступ») за подписью. У ad-hoc она в каждой сборке новая,
+# и обновление сбрасывает разрешения. Сертификат из make-cert — одна подпись на все версии.
+# Без SIGN_IDENTITY берём его, если он есть в Связке ключей, иначе ad-hoc. Нотаризация — только с Developer ID.
 # Переменные окружения (значения никогда не печатаем):
-#   SIGN_IDENTITY     — имя сертификата «Developer ID Application: … (TEAMID)»; пусто или «-» = ad-hoc
+#   SIGN_IDENTITY     — имя сертификата «Developer ID Application: … (TEAMID)»; «-» = ad-hoc
 #   NOTARY_KEY_PATH   — путь к файлу ключа App Store Connect API (.p8)
 #   NOTARY_KEY_ID, NOTARY_ISSUER_ID — идентификаторы этого ключа
 set -e
 set +x
 MODE=$1; APP=$2
-IDENTITY=${SIGN_IDENTITY:--}
+CERT_NAME="Blankly Self-Signed"
+# отпечаток сертификата из Связки ключей; пусто — его нет
+self_signed() { security find-identity -p codesigning | sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"$CERT_NAME\".*/\1/p" | head -1 }
+SELF=$(self_signed)
+IDENTITY=${SIGN_IDENTITY:-${SELF:--}}
+# без Developer ID: ни hardened runtime, ни нотаризации. Developer ID можно задать и именем, и отпечатком
+PLAIN=; if [[ "$IDENTITY" == "-" || "$IDENTITY" == "$SELF" || "$IDENTITY" == "$CERT_NAME" ]]; then PLAIN=1; fi
 NAME=${APP:t:r}
 
 case "$MODE" in
 sign)
   EXT="$APP/Contents/PlugIns/BlanklyFinder.appex"
   EXT_ENT=$3
-  if [[ "$IDENTITY" == "-" ]]; then
-    # ad-hoc: расширение (с песочницей), потом приложение
-    codesign --force --sign - --entitlements "$EXT_ENT" "$EXT"
-    codesign --force --sign - "$APP"
+  if [[ -n "$PLAIN" ]]; then
+    # ad-hoc или самоподписанный: расширение (с песочницей), потом приложение. Без hardened runtime:
+    # с ним приложение без Team ID не загрузит Sparkle.framework
+    codesign --force --sign "$IDENTITY" --entitlements "$EXT_ENT" "$EXT"
+    codesign --force --sign "$IDENTITY" "$APP"
+    codesign --verify --deep --strict "$APP"
     exit 0
   fi
   # Developer ID + hardened runtime. Порядок: вложенное раньше внешнего.
@@ -49,7 +60,7 @@ EOF
 
 notarize)
   VERSION=$3
-  if [[ "$IDENTITY" == "-" ]]; then echo "ad-hoc: нотаризация пропущена"; exit 0; fi
+  if [[ -n "$PLAIN" ]]; then echo "нет Developer ID: нотаризация пропущена"; exit 0; fi
   : "${NOTARY_KEY_PATH:?нет NOTARY_KEY_PATH}" "${NOTARY_KEY_ID:?нет NOTARY_KEY_ID}" "${NOTARY_ISSUER_ID:?нет NOTARY_ISSUER_ID}"
   NOTARIZE=(xcrun notarytool submit --wait --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
   OUTDIR=${APP:h}
@@ -72,5 +83,19 @@ notarize)
   echo "notarized: $APP, $OUTDIR/$NAME.zip, $DMG"
   ;;
 
-*) echo "usage: sign.sh sign <app> <ext.entitlements> | notarize <app> <version>" >&2; exit 2 ;;
+make-cert)
+  [[ -z "$SELF" ]] || { echo "Сертификат «$CERT_NAME» уже есть в Связке ключей"; exit 0 }
+  TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+  printf '%s\n' '[req]' 'distinguished_name=dn' 'x509_extensions=ext' 'prompt=no' '[dn]' "CN=$CERT_NAME" '[ext]' \
+    'basicConstraints=critical,CA:false' 'keyUsage=critical,digitalSignature' 'extendedKeyUsage=critical,codeSigning' > "$TMP/cert.cnf"
+  export P12_PASS=$(uuidgen)   # одноразовый: только на время импорта
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -config "$TMP/cert.cnf" -keyout "$TMP/key.pem" -out "$TMP/cert.pem" 2>/dev/null
+  /usr/bin/openssl pkcs12 -export -inkey "$TMP/key.pem" -in "$TMP/cert.pem" -out "$TMP/cert.p12" -passout env:P12_PASS
+  security import "$TMP/cert.p12" -P "$P12_PASS" -T /usr/bin/codesign >/dev/null
+  [[ -n "$(self_signed)" ]] || { echo "Сертификат не появился в Связке ключей" >&2; exit 1 }
+  echo "Готово: «$CERT_NAME» в Связке ключей. Сделайте копию (Связка ключей → Мои сертификаты → Экспортировать):"
+  echo "потеряете ключ — следующее обновление снова сбросит разрешения у пользователей."
+  ;;
+
+*) echo "usage: sign.sh sign <app> <ext.entitlements> | notarize <app> <version> | make-cert" >&2; exit 2 ;;
 esac

@@ -2,37 +2,42 @@ import Foundation
 
 let allLangs = supportedLangs.map { $0.code }
 
-func testStrings() {
+// Таблица языка прямо из файла: L() подставил бы английский вместо пропущенного перевода
+func stringsTable(_ dir: String, _ code: String) -> [String: String] {
+    NSDictionary(contentsOfFile: "\(dir)/\(code).lproj/Localizable.strings") as? [String: String] ?? [:]
+}
+
+// dir — Resources/Strings: app — строки Blankly, finder — расширения Finder
+func testStrings(dir: String) {
     check(allLangs.count == 7, "ожидали 7 языков, а их \(allLangs.count)")
-    check(translations["en"]?.isEmpty == false, "нет английской таблицы")
-    let keys = Set(translations["en"]?.keys.map { $0 } ?? [])
-    // у каждого языка из списка есть таблица, и в ней те же ключи, что в английской, с непустым текстом
-    for code in allLangs {
-        guard let table = translations[code] else { check(false, "нет таблицы для языка \(code)"); continue }
-        check(Set(table.keys) == keys, "\(code): ключи не совпадают с en — нет \(keys.subtracting(table.keys).sorted()), лишние \(Set(table.keys).subtracting(keys).sorted())")
-        for (key, text) in table { check(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "строка «\(key)» пуста для языка \(code)") }
-    }
-    check(Set(translations.keys) == Set(allLangs), "таблицы языков и supportedLangs расходятся")
-    // форматные подстановки совпадают во всех языках (иначе String(format:) даст мусор)
-    for key in keys {
-        let counts = allLangs.map { (translations[$0]?[key] ?? "").components(separatedBy: "%@").count - 1 }
-        check(Set(counts).count == 1, "«\(key)»: число %@ различается между языками \(counts)")
-    }
-    // L(): нет языка или ключа — английский, потом сам ключ
+    for part in ["app", "finder"] { testTables("\(dir)/\(part)") }
+    // L() и t(): нет языка или ключа — английский, потом сам ключ
     check(L("create", "xx") == "Create", "неизвестный язык должен давать английский")
     check(L("no_such_key", "de") == "no_such_key", "неизвестный ключ — сам ключ")
+    check(L("create", "ru") == "Создать", "язык берётся выбранный, а не системный")
+    check(FinderSync.t("newFile") != "newFile", "расширение находит свои строки")
     // формат-группы: у каждого формата есть название на каждом языке
     for code in allLangs {
         for f in formatGroups(lang: code).joined() { check(!f.title.isEmpty && !f.ext.isEmpty, "формат \(f.ext) / \(code)") }
     }
-    // строки расширения Finder: те же 7 языков и те же ключи
-    let extKeys = Set(FinderSync.strings["en"]?.keys.map { $0 } ?? [])
-    check(!extKeys.isEmpty, "нет английских строк расширения")
-    check(Set(FinderSync.strings.keys) == Set(allLangs), "языки расширения Finder расходятся с supportedLangs")
+}
+
+// Папки языков — ровно из supportedLangs; ключи и число %@ везде как в английском, пустых строк нет
+private func testTables(_ dir: String) {
+    let part = (dir as NSString).lastPathComponent
+    let folders = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".lproj") }
+    check(Set(folders) == Set(allLangs.map { "\($0).lproj" }), "\(part): папки языков и supportedLangs расходятся")
+    let en = stringsTable(dir, "en"), keys = Set(en.keys)
+    check(!keys.isEmpty, "\(part): нет английских строк")
+    func holes(_ s: String?) -> Int { (s ?? "").components(separatedBy: "%@").count - 1 }
     for code in allLangs {
-        let t = FinderSync.strings[code] ?? [:]
-        check(Set(t.keys) == extKeys, "расширение, \(code): ключи не совпадают с en")
-        for (k, v) in t { check(!v.isEmpty, "расширение, \(code): «\(k)» пусто") }
+        let table = stringsTable(dir, code)
+        check(Set(table.keys) == keys, "\(part), \(code): ключи не совпадают с en — нет \(keys.subtracting(table.keys).sorted()), лишние \(Set(table.keys).subtracting(keys).sorted())")
+        for (key, text) in table {
+            check(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(part), \(code): «\(key)» пусто")
+            // иначе String(format:) даст мусор
+            check(holes(text) == holes(en[key]), "\(part), \(code): в «\(key)» другое число %@")
+        }
     }
 }
 

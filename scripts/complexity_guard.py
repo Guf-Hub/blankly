@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Храповик сложности функций для любого стека. Одна команда на весь проект, у каждого стека свой счётчик:
-  • JS/TS — ESLint (complexity_guard_eslint.mjs рядом), если в проекте есть eslint: он считает и `?.`, `??`, умолчания;
+  • JS/TS — ESLint (complexity_guard_eslint.mjs рядом), если в проекте есть eslint; иначе oxlint
+    (complexity_guard_oxlint.mjs), если есть он — оба считают и `?.`, `??`, умолчания;
   • всё остальное (Python, Go, Swift, Kotlin, Java, C#, C/C++, Rust…) — lizard.
-  Нет eslint в проекте — JS/TS тоже считает lizard (и вывод это пишет). --no-js — JS/TS не трогать вовсе
-  (у проекта свой страж на JS/TS).
+  Нет ни eslint, ни oxlint — JS/TS тоже считает lizard (и вывод это пишет). --no-js — JS/TS не трогать вовсе
+  (у проекта свой страж на JS/TS). Свои исключения проекта — scripts/complexity-exclude.txt: шаблон на строку
+  (как -x у lizard, путь вида ./папка/файл), # — комментарий; действуют на оба счётчика.
 
-База — у каждого счётчика своя: scripts/complexity-baseline.json (lizard), scripts/complexity-baseline-js.json (ESLint).
+База — у каждого счётчика своя: scripts/complexity-baseline.json (lizard), scripts/complexity-baseline-js.json (ESLint или oxlint).
 По файлу убывающие списки значений выше порога, без имён и строк (переименование функции внутри файла ничего не ломает).
   • функция выше порога, которой нет в базе, или выросшая — отказ;
   • уменьшилось — заметка; с --strict — отказ, пока база не сжата --update;
@@ -20,11 +22,13 @@ python3 scripts/complexity_guard.py --report [N] N самых сложных ф�
 """
 import csv, fnmatch, io, json, os, re, shutil, subprocess, sys
 
-VERSION = "2026.12.07.2"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — предупреждение
+VERSION = "2026.12.17"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — отказ
 LIMITS = {"ccn": 15, "nesting": 4}
 EXCLUDE = ["*/node_modules/*", "*/.git/*", "*/vendor/*", "*/dist/*", "*/dist-*/*", "*/build/*", "*/.next/*", "*/Pods/*",
            "*/.venv/*", "*/venv/*", "*/__pycache__/*", "*/DerivedData/*", "*/.build/*", "*.min.js", "*.d.ts",
+           "*/target/*", "*/.gradle/*",  # сборка Maven (и generated-sources в ней) и кэш Gradle
            "*/test/*", "*/tests/*", "*/__tests__/*", "*_test.go", "*.test.*", "*.spec.*", "*/test_*.py", "*Tests/*",
+           "*/androidTest/*", "*/testFixtures/*", "*/integrationTest/*",  # прочие наборы тестов Gradle и Android
            "*/.claude/worktrees/*"]  # копии репозитория других сессий Claude Code — не наш код
 TS_EXT = (".ts", ".tsx", ".mts", ".cts")
 JS_EXT = TS_EXT + (".js", ".jsx", ".mjs", ".cjs")
@@ -34,6 +38,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.getcwd() if os.path.exists(os.path.join(os.path.dirname(HERE), "SKILL.md")) else os.path.dirname(HERE)
 BASELINE = os.path.join(ROOT, "scripts", "complexity-baseline.json")
 ESLINT_GUARD = os.path.join(HERE, "complexity_guard_eslint.mjs")
+OXLINT_GUARD = os.path.join(HERE, "complexity_guard_oxlint.mjs")
+
+
+def project_excludes():
+    """Шаблоны из scripts/complexity-exclude.txt проекта: генерируемое, legacy, демо — что не считать."""
+    try:
+        with open(os.path.join(ROOT, "scripts", "complexity-exclude.txt"), encoding="utf-8") as fh:
+            return [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
+    except OSError:
+        return []
+
+
+EXCLUDE += project_excludes()
 TAG = "complexity [lizard"
 
 
@@ -71,30 +88,41 @@ def has_eslint(d):
     return os.path.exists(os.path.join(d, "node_modules", "eslint", "package.json"))
 
 
+def has_oxlint(d):
+    return os.path.exists(os.path.join(d, "node_modules", ".bin", "oxlint"))
+
+
+# Счётчики JS/TS в порядке выбора: (имя в выводе, пакет в package.json, «установлен ли», скрипт рядом, переменная папки).
+TOOLS = [("ESLint", "eslint", has_eslint, ESLINT_GUARD, "COMPLEXITY_ESLINT_FROM"),
+         ("oxlint", "oxlint", has_oxlint, OXLINT_GUARD, "COMPLEXITY_OXLINT_FROM")]
+
+
 def project_dirs():
-    """Корень и подпапки первого уровня — там ищется eslint."""
+    """Корень и подпапки первого уровня — там ищутся eslint и oxlint."""
     return [ROOT] + sorted(os.path.join(ROOT, d) for d in os.listdir(ROOT) if os.path.isdir(os.path.join(ROOT, d)))
 
 
-def eslint_dir():
-    """Папка, где лежит node_modules/eslint: COMPLEXITY_ESLINT_FROM, корень или подпапка первого уровня."""
-    env = os.environ.get("COMPLEXITY_ESLINT_FROM")
-    found = next((d for d in ([env] if env else []) + project_dirs() if has_eslint(d)), None)
-    return found if found and os.path.exists(ESLINT_GUARD) else None
+def tool_dir(tool, dirs):
+    """Папка с node_modules счётчика: из его переменной, корень или подпапка первого уровня; нет счётчика — None."""
+    _, _, has, guard, env_key = tool
+    env = os.environ.get(env_key)
+    found = next((d for d in ([env] if env else []) + dirs if has(d)), None)
+    return found if found and os.path.exists(guard) else None
 
 
-def eslint_missing_hint():
-    """eslint записан в package.json, но не установлен (свежий клон, ворктри) — что выполнить; иначе None."""
-    for d in project_dirs():
+def missing_hint(dirs):
+    """eslint или oxlint записан в package.json, но не установлен (свежий клон, ворктри) — что выполнить; иначе None."""
+    for d in dirs:
         try:
             with open(os.path.join(d, "package.json"), encoding="utf-8") as fh:
-                declared = '"eslint"' in fh.read()
+                text = fh.read()
         except OSError:
             continue
-        if declared and not has_eslint(d):
-            rel = os.path.relpath(d, ROOT)
-            cmd = "npm ci" if rel == "." else f"npm ci --prefix {rel}"
-            return f"⚠ complexity: eslint есть в {rel}/package.json, но не установлен — JS/TS пока считает lizard (занижает). Поставь: {cmd}"
+        for _, pkg, has, guard, _ in TOOLS:
+            if f'"{pkg}"' in text and not has(d) and os.path.exists(guard):
+                rel = os.path.relpath(d, ROOT)
+                cmd = "npm ci" if rel == "." else f"npm ci --prefix {rel}"
+                return f"⚠ complexity: {pkg} есть в {rel}/package.json, но не установлен — JS/TS пока считает lizard (занижает). Поставь: {cmd}"
     return None
 
 
@@ -104,17 +132,23 @@ def eslint_has_ts(d):
     return subprocess.run(["node", "-e", js, d], capture_output=True).returncode == 0
 
 
-def eslint_ext(args):
-    """Расширения, которые считает ESLint: все JS/TS; без TS-парсера — только JS (TS уходит lizard); нет ESLint — ничего."""
+def pick_js_tool(args):
+    """→ (счётчик JS/TS: (имя, скрипт, переменная, папка) или None, расширения, которые он считает).
+    ESLint — все JS/TS, без TS-парсера только JS (TS уходит lizard); нет ESLint — oxlint, все JS/TS (TS он разбирает сам);
+    нет и его — (None, ()), всё считает lizard."""
     if "--no-js" in args:
-        return ()
-    d = eslint_dir()
-    if d is None:
-        hint = os.path.exists(ESLINT_GUARD) and eslint_missing_hint()
-        if hint:
-            print(hint, file=sys.stderr)
-        return ()
-    return JS_EXT if eslint_has_ts(d) else tuple(e for e in JS_EXT if e not in TS_EXT)
+        return None, ()
+    dirs = project_dirs()
+    for tool in TOOLS:
+        d = tool_dir(tool, dirs)
+        if d is not None:
+            name, _, _, guard, env_key = tool
+            exts = JS_EXT if name != "ESLint" or eslint_has_ts(d) else tuple(e for e in JS_EXT if e not in TS_EXT)
+            return (name, guard, env_key, d), exts
+    hint = missing_hint(dirs)
+    if hint:
+        print(hint, file=sys.stderr)
+    return None, ()
 
 
 def measure(paths, skip_ext):
@@ -199,20 +233,30 @@ def write_base(base, cur, full):
 
 
 def rename(old, new):
-    """Перенос записи без роста — для обеих баз (ESLint и lizard)."""
-    done = 0
+    """Перенос записи без роста — для обеих баз (JS/TS и lizard). Сначала все проверки, потом запись:
+    опечатка в новом пути увела бы запись на файл, которого нет, и полный --update её стёр бы."""
+    old, new = (os.path.normpath(a).replace(os.sep, "/") for a in (old, new))
+    if not os.path.exists(os.path.join(ROOT, new)):
+        sys.exit(f"✗ complexity --rename: файла {new} нет")
+    if os.path.exists(os.path.join(ROOT, old)):
+        sys.exit(f"✗ complexity --rename: {old} ещё на месте — это копия, а не перенос")
+    if excluded("./" + new):  # тесты и прочее из EXCLUDE страж не смотрит: запись стёрлась бы при --update
+        sys.exit(f"✗ complexity --rename: {new} страж не проверяет (тесты, сборка) — переносить некуда")
+    bases = {}
     for path in (BASELINE, os.path.join(ROOT, "scripts", "complexity-baseline-js.json")):
-        if not os.path.exists(path):
-            continue
-        base = json.load(open(path, encoding="utf-8-sig"))
-        if old in base:
-            base[new] = base.pop(old)
-            keys = sorted(base)
-            body = ",\n".join(f"{json.dumps(k, ensure_ascii=False)}: {json.dumps(base[k])}" for k in keys)
-            with open(path, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write("{\n" + body + "\n}\n")
-            done += 1
-    print(f"complexity: {old} → {new}" if done else f"complexity: {old} в базах нет — переносить нечего")
+        if os.path.exists(path):
+            base = json.load(open(path, encoding="utf-8-sig"))
+            if old in base and new in base:
+                sys.exit(f"✗ complexity --rename: у {new} в {os.path.basename(path)} уже есть своя запись")
+            if old in base:
+                bases[path] = base
+    for path, base in bases.items():
+        base[new] = base.pop(old)
+        keys = sorted(base)
+        body = ",\n".join(f"{json.dumps(k, ensure_ascii=False)}: {json.dumps(base[k])}" for k in keys)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("{\n" + body + "\n}\n")
+    print(f"complexity: {old} → {new}" if bases else f"complexity: {old} в базах нет — переносить нечего")
     return 0
 
 
@@ -236,30 +280,32 @@ def excluded(p):
     return not is_dir(p) and any(fnmatch.fnmatch(p, pat) for pat in EXCLUDE)
 
 
-def split_paths(args, es_ext):
-    """Пути из аргументов → (все, для lizard, для ESLint). Папка идёт обоим, файл — своему счётчику."""
+def split_paths(args, js_exts):
+    """Пути из аргументов → (все, для lizard, для JS/TS). Папка идёт обоим, файл — своему счётчику."""
     raw = [a for a in args if not a.startswith("--") and not a.isdigit()]
     paths = [p for p in map(resolve_path, raw) if p and not excluded(p)]
-    lz = [p for p in paths if is_dir(p) or not p.endswith(es_ext or (" ",))]
-    js = [p for p in paths if es_ext and (is_dir(p) or p.endswith(es_ext))]
+    lz = [p for p in paths if is_dir(p) or not p.endswith(js_exts or (" ",))]
+    js = [p for p in paths if js_exts and (is_dir(p) or p.endswith(js_exts))]
     return paths, lz, js
 
 
-def tracked_js(es_ext):
-    """Без путей ESLint берёт только файлы под git: сборка, .venv и прочее из .gitignore не попадают."""
+def tracked_js(js_exts):
+    """Без путей счётчик JS/TS берёт только файлы под git: сборка, .venv и прочее из .gitignore не попадают;
+    EXCLUDE (и scripts/complexity-exclude.txt) — как у lizard."""
     out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                          capture_output=True, text=True, cwd=ROOT)
     if out.returncode != 0:
         return []
-    return [f for f in out.stdout.split("\0") if f.endswith(es_ext) and os.path.isfile(os.path.join(ROOT, f))]
+    return [f for f in out.stdout.split("\0")
+            if f.endswith(js_exts) and os.path.isfile(os.path.join(ROOT, f)) and not excluded("./" + f)]
 
 
-def run_eslint(args, js, es_ext):
+def run_js(args, js, js_exts, tool):
     flags = [a for a in args if a.startswith("--") or a.isdigit()]
     if not js:  # весь проект: список файлов под git, --all — чтобы база считалась полной
-        js, flags = tracked_js(es_ext), flags + ["--all"]
-    env = dict(os.environ, COMPLEXITY_ESLINT_FROM=eslint_dir() or ROOT)
-    return subprocess.run(["node", ESLINT_GUARD] + flags + js, cwd=ROOT, env=env).returncode
+        js, flags = tracked_js(js_exts), flags + ["--all"]
+    _, guard, env_key, d = tool
+    return subprocess.run(["node", guard] + flags + js, cwd=ROOT, env=dict(os.environ, **{env_key: d})).returncode
 
 
 def report(label, funcs, n):
@@ -269,14 +315,16 @@ def report(label, funcs, n):
     return 0
 
 
-def lizard_label(args, es_ext):
+def lizard_label(args, js_exts, tool, funcs):
     if "--no-js" in args:
         return f"{TAG} · без JS/TS]"
-    if es_ext == JS_EXT:
-        return f"{TAG} · без JS/TS — их считает ESLint]"
-    if es_ext:
+    if js_exts == JS_EXT:
+        return f"{TAG} · без JS/TS — их считает {tool[0]}]"
+    if js_exts:
         return f"{TAG} · TS тоже — нет @typescript-eslint/parser; lizard не считает ?. и ?? — занижает]"
-    return f"{TAG} · все языки, включая JS/TS — нет eslint; lizard не считает ?. и ?? — занижает]"
+    if not any(f.endswith(JS_EXT) for _, _, f, _, _ in funcs):  # в замере нет JS/TS (Java, Go…) — занижать нечего
+        return f"{TAG}]"
+    return f"{TAG} · все языки, включая JS/TS — нет eslint и oxlint; lizard не считает ?. и ?? — занижает]"
 
 
 def present_names(funcs):
@@ -287,12 +335,12 @@ def present_names(funcs):
     return present
 
 
-def run_lizard(args, lz, es_ext):
+def run_lizard(args, lz, js_exts, tool):
     flag = lambda n: n in args
-    label = lizard_label(args, es_ext)
-    skip_ext = JS_EXT if "--no-js" in args else es_ext
+    skip_ext = JS_EXT if "--no-js" in args else js_exts
     base = json.load(open(BASELINE, encoding="utf-8-sig")) if os.path.exists(BASELINE) else {}
     cur, funcs = measure(lz, skip_ext)
+    label = lizard_label(args, js_exts, tool, funcs)
     present = present_names(funcs)
     if flag("--report"):
         return report(label, funcs, next((int(a) for a in args if a.isdigit()), 20))
@@ -319,29 +367,41 @@ def run_lizard(args, lz, es_ext):
     return 0
 
 
-def warn_stale():
-    for line in stale_copies(HERE, "complexity-guard", ["complexity_guard.py", "complexity_guard_eslint.mjs"]):
-        print(f"⚠ complexity: {line}", file=sys.stderr)
+def stop_if_stale():
+    """Копия в проекте старше скилла — отказ: проверять устаревшими правилами нельзя. В CI скилла нет — молчит."""
+    stale = stale_copies(HERE, "complexity-guard", ["complexity_guard.py", "complexity_guard_eslint.mjs", "complexity_guard_oxlint.mjs"])
+    if stale:
+        sys.exit("\n".join(f"✗ complexity: {line}" for line in stale))
+
+
+def service_command(args):
+    """--version, --rename и проверка флагов: код возврата, если команда служебная; None — идёт замер."""
+    if "--version" in args:
+        return print(VERSION) or 0
+    stop_if_stale()
+    if "--init" in args and "--update" not in args:
+        sys.exit("✗ complexity: --init — только вместе с --update")
+    if "--rename" in args:
+        i = args.index("--rename")
+        return rename(*args[i + 1:i + 3]) if len(args) >= i + 3 else sys.exit("--rename <старый> <новый>")
+    return None
 
 
 def main():
     args = sys.argv[1:]
-    if "--version" in args:
-        return print(VERSION) or 0
-    warn_stale()
-    if "--rename" in args:
-        i = args.index("--rename")
-        return rename(*args[i + 1:i + 3]) if len(args) >= i + 3 else sys.exit("--rename <старый> <новый>")
-    es_ext = eslint_ext(args)
-    paths, lz, js = split_paths(args, es_ext)
+    code = service_command(args)
+    if code is not None:
+        return code
+    tool, js_exts = pick_js_tool(args)
+    paths, lz, js = split_paths(args, js_exts)
     if any(not a.startswith("--") and not a.isdigit() for a in args) and not paths:
         print("✓ complexity: изменённых файлов с кодом нет")
         return 0
     codes = []
-    if es_ext and (js or not paths):
-        codes.append(run_eslint(args, js, es_ext))
+    if js_exts and (js or not paths):
+        codes.append(run_js(args, js, js_exts, tool))
     if lz or not paths:
-        codes.append(run_lizard(args, lz, es_ext))
+        codes.append(run_lizard(args, lz, js_exts, tool))
     return max(codes or [0])
 
 

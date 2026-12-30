@@ -2,6 +2,7 @@
 import Foundation
 
 // Код языка и его название на нём самом (так языки показаны в настройках).
+// Добавить язык: строка здесь и папка <код>.lproj в Resources/Strings/app и Resources/Strings/finder.
 let supportedLangs: [(code: String, name: String)] = [
     ("en", "English"), ("ru", "Русский"), ("de", "Deutsch"), ("fr", "Français"),
     ("es", "Español"), ("zh-Hans", "简体中文"), ("ja", "日本語"),
@@ -20,4 +21,15 @@ func resolveLang(saved: String?, preferred: [String]) -> String {
         }
     }
     return "en"
+}
+
+// Строка на выбранном в Blankly языке: он может отличаться от системного, поэтому папку <язык>.lproj берём сами.
+// Нет перевода — английский. Нет и английской строки — сам ключ (видно в интерфейсе, не падает).
+func localized(_ key: String, _ lang: String, in bundle: Bundle) -> String {
+    for code in [lang, "en"] {
+        guard let dir = bundle.resourceURL?.appendingPathComponent("\(code).lproj"), let table = Bundle(url: dir) else { continue }
+        let text = table.localizedString(forKey: key, value: "", table: nil)
+        if !text.isEmpty, text != key { return text }
+    }
+    return key
 }

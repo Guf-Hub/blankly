@@ -187,6 +187,8 @@ func buildMainMenu() {
 
 final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate {
     var targetDir = desktopURL
+    var working = false // идёт создание: меню или окно имени открыто (exclusively)
+    var renameNow = false // это создание — без окна имени, с переименованием в Finder (renameAllowed)
     var clickPoint = NSPoint.zero // где был курсор при вызове меню — туда ставим файл на рабочем столе
     var hotKeyRef: EventHotKeyRef?
     var formatRefs: [EventHotKeyRef] = []
@@ -206,6 +208,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         let ev = NSAppleEventManager.shared().currentAppleEvent
         let launchedByUser = ev?.eventID == AEEventID(kAEOpenApplication)
             && ev?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue != OSType(keyAELaunchedAsLogInItem)
+        LinkToken.ensure(in: defaults)
         installHotKeyHandler()
         let hotKeyOK = registerHotKey(code: hotKeyCode, mods: hotKeyMods)
         // клавиши форматов и обновления — даже если главное сочетание занято
@@ -215,7 +218,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         if !hotKeyOK {
             openSettings(); settings?.note.stringValue = L("busy")
         } else if launchedByUser && !launchedByLink && !CommandLine.arguments.contains("--background") {
-            showMenu()
+            exclusively { showMenu() }
         }
     }
 
@@ -251,7 +254,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             // идёт обновление — щелчок по значку в Доке возвращает его окно, меню не нужно
             NSApp.activate(ignoringOtherApps: true)
         } else {
-            showMenu()
+            exclusively { showMenu() }
         }
         return false
     }
@@ -259,22 +262,26 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
     // Ссылка от расширения Finder (разбор — parseLink): без ext — полное меню Blankly, с ext — сразу спрашиваем имя.
     func application(_ application: NSApplication, open urls: [URL]) {
         launchedByLink = true // приходит раньше applicationDidFinishLaunching: меню при запуске не нужно
+        exclusively { urls.forEach(openLink) }
+    }
+
+    func openLink(_ url: URL) {
         let known = formatGroups().joined().map(\.ext)
-        for url in urls {
-            switch parseLink(url, knownExts: known, isDir: { var d: ObjCBool = false
-                return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }) {
-            case .menu(let dir): showMenu(in: dir)
-            // буфер читаем здесь: у расширения Finder в песочнице доступа к нему может не быть
-            case .clipboard(let dir): aim(at: dir); pasteFromClipboard()
-            case .create(let dir, let ext): aim(at: dir); pick(ext: ext)
-            case nil: continue
-            }
+        let ours = LinkToken.isOurs(url, in: defaults) // чужая ссылка: имя спрашиваем всегда, молча не создаём
+        switch parseLink(url, knownExts: known, isDir: { var d: ObjCBool = false
+            return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }) {
+        case .menu(let dir): showMenu(in: dir, canRename: ours)
+        // буфер читаем здесь: у расширения Finder в песочнице доступа к нему может не быть
+        case .clipboard(let dir): aim(at: dir, canRename: ours); pasteFromClipboard()
+        case .create(let dir, let ext): aim(at: dir, canRename: ours); pick(ext: ext)
+        case nil: return
         }
     }
 
     // Создавать в dir: файл на рабочем столе встанет под курсор
-    func aim(at dir: URL) {
+    func aim(at dir: URL, canRename: Bool = true) {
         targetDir = dir
+        renameNow = canRename && renameAllowed()
         clickPoint = NSEvent.mouseLocation
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -297,10 +304,10 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         pick(ext: ext)
     }
 
-    func showMenu(in dir: URL? = nil) {
+    func showMenu(in dir: URL? = nil, canRename: Bool = true) {
         // Где пользователь, там и создаём: в Finder — открытая папка (или стол, если кликнул по столу),
         // в любой другой программе или из Дока — рабочий стол.
-        targetDir = dir ?? hereDir()
+        aim(at: dir ?? hereDir(), canRename: canRename)
 
         let menu = NSMenu()
         if let v = updateVersion {
@@ -326,9 +333,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         }
         addTemplateItems(to: menu)
         addTailItems(to: menu)
-        NSApp.activate(ignoringOtherApps: true)
-        clickPoint = NSEvent.mouseLocation
-        menu.popUp(positioning: nil, at: menuPoint(for: menu.size), in: nil)
+        if !menu.popUp(positioning: nil, at: menuPoint(for: menu.size), in: nil) { giveFocusBack() }
     }
 
     // Из буфера, настройки, обновления, выход
@@ -393,11 +398,8 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             let hint = fillVars(template.deletingPathExtension().lastPathComponent, name: "").trimmingCharacters(in: .whitespaces)
             if !hint.isEmpty { fallback = isFolder(template) ? fillVars(template.lastPathComponent, name: "").trimmingCharacters(in: .whitespaces) : hint }
         }
-        let dir = targetDir, point = clickPoint
         guard let base = askName(ext: ext, fallback: fallback) else { return }
-        // пока окно имени было открыто, сочетание могли нажать снова — создаём там, откуда звали это окно
-        targetDir = dir; clickPoint = point
-        if let url = create(ext: ext, base: base, in: dir, template: template) {
+        if let url = create(ext: ext, base: base, in: targetDir, template: template) {
             reveal(url)
         } else {
             showFailure(base)
@@ -410,6 +412,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         a.messageText = String(format: L("failTitle"), base)
         a.informativeText = L("failText")
         a.runModal()
+        giveFocusBack()
     }
 
     // Созданное выделяем; если включено «открывать сразу» — файл ещё и открывается в программе по умолчанию
@@ -418,10 +421,13 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         let selected = select(url)
         // переименование важнее открытия: открытый файл увёл бы фокус из Finder.
         // Не выделилось — Enter не жмём: переименовался бы файл, выделенный раньше.
-        if renameInFinder, rename { if selected { startRename() }; return }
+        if renameNow, rename { if selected { startRename() } else { giveFocusBack() }; return }
         if openAfterCreate, !isFolder(url), NSWorkspace.shared.urlForApplication(toOpen: url) != nil {
             NSWorkspace.shared.open(url)
+            return
         }
+        // файл на рабочем столе ставим под курсор, Finder при этом вперёд не выходит
+        if !selected || (isDesktop(url.deletingLastPathComponent()) && !renameNow) { giveFocusBack() }
     }
 
     // Что лежит в буфере: текст → .txt/.json/.html, картинка → .png
@@ -440,11 +446,9 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
     }
 
     func pasteFromClipboard() {
-        guard let clip = clipboardContent() else { NSSound.beep(); return }
-        let dir = targetDir, point = clickPoint
+        guard let clip = clipboardContent() else { NSSound.beep(); giveFocusBack(); return }
         guard let base = askName(ext: clip.ext, fallback: L("clipName")) else { return }
-        targetDir = dir; clickPoint = point
-        let url = freeURL(in: dir, base: base, ext: clip.ext)
+        let url = freeURL(in: targetDir, base: base, ext: clip.ext)
         do {
             try writeNewFile(clip.data, to: url)
             reveal(url)
@@ -456,7 +460,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
 
     // Окно с именем: поле заполнено и выделено (без расширения), Enter — создать, Esc — отмена.
     func askName(ext: String, fallback: String) -> String? {
-        if renameInFinder { return fallback } // имя зададут в Finder (startRename)
+        if renameNow { return fallback } // имя зададут в Finder (startRename)
         let icon = ext.isEmpty ? NSWorkspace.shared.icon(for: .folder)
             : UTType(filenameExtension: ext).map { NSWorkspace.shared.icon(for: $0) }
         guard let typed = runNameAlert(folder: ext.isEmpty, icon: icon, text: ext.isEmpty ? fallback : "\(fallback).\(ext)",
@@ -465,10 +469,9 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
     }
 
     // Включить переименование выделенного в Finder: нажать за пользователя Enter.
-    // Нужен «Универсальный доступ»; без него файл просто остаётся выделенным.
+    // Нужен «Универсальный доступ»; без него сюда не доходим (renameAllowed).
     func startRename() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            guard AXIsProcessTrusted() else { log.notice("rename in Finder skipped: no Accessibility permission"); return }
             guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else {
                 log.notice("rename in Finder skipped: Finder is not frontmost"); return
             }
@@ -491,7 +494,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
                 delay 0.1
             end repeat
             set desktop position of item "\(name)" of desktop to {\(x), \(y)}
-            \(renameInFinder ? "activate\n        select item \"\(name)\" of desktop" : "")
+            \(renameNow ? "activate\n        select item \"\(name)\" of desktop" : "")
         end tell
         """
         var err: NSDictionary?
@@ -530,16 +533,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             var hk = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                               nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
-            DispatchQueue.main.async {
-                // В журнал — какое сочетание сработало: по записи видно, дошло ли нажатие до Blankly
-                if let ext = app.formatIDs[hk.id] {
-                    log.notice("shortcut fired: .\(ext, privacy: .public)")
-                    app.quickCreate(ext)
-                } else {
-                    log.notice("shortcut fired: main")
-                    app.showMenu()
-                }
-            }
+            app.shortcutFired(hk.id)
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
     }
@@ -547,8 +541,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
     // true — сочетание зарегистрировано
     func registerHotKey(code: UInt32, mods: UInt32) -> Bool {
         if let r = hotKeyRef { UnregisterEventHotKey(r); hotKeyRef = nil }
-        let id = EventHotKeyID(signature: OSType(0x424C4E4B), id: 1) // 'BLNK'
-        let status = RegisterEventHotKey(code, mods, id, GetApplicationEventTarget(), 0, &hotKeyRef)
+        let status = register(code: code, mods: mods, id: 1, ref: &hotKeyRef)
         if status != noErr { log.error("main shortcut \(code, privacy: .public)/\(mods, privacy: .public) not registered: \(status, privacy: .public)") }
         return status == noErr
     }
@@ -566,8 +559,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             guard let k = formatKeys[ext], k.count == 2 else { continue }
             let id = UInt32(100 + i)
             var ref: EventHotKeyRef?
-            if RegisterEventHotKey(UInt32(k[0]), UInt32(k[1]), EventHotKeyID(signature: OSType(0x424C4E4B), id: id),
-                                   GetApplicationEventTarget(), 0, &ref) == noErr, let ref {
+            if register(code: UInt32(k[0]), mods: UInt32(k[1]), id: id, ref: &ref) == noErr, let ref {
                 formatRefs.append(ref); formatIDs[id] = ext
             } else {
                 log.error("shortcut for .\(ext, privacy: .public) not registered")
@@ -575,6 +567,65 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             }
         }
         return failed
+    }
+}
+
+// MARK: - Одно создание за раз, фокус, регистрация сочетаний
+
+extension App {
+    // Меню и окно имени держат главный поток до закрытия, поэтому второе не открываем: уже открытое окно выводим вперёд
+    // (оно могло остаться на другом рабочем столе). Так же для ссылок и щелчка по значку.
+    func exclusively(_ body: () -> Void) {
+        if busy() { return }
+        working = true
+        defer { working = false }
+        body()
+    }
+
+    func busy() -> Bool {
+        guard let w = NSApp.modalWindow else { return working }
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    // В журнал — какое сочетание сработало: по записи видно, дошло ли нажатие до Blankly.
+    // Не DispatchQueue.main.async: пока его блок держит меню или окно, главная очередь стоит — нажатия копились
+    // и срабатывали все разом после закрытия. Занятость проверяем сразу, а не когда дойдёт очередь.
+    func shortcutFired(_ id: UInt32) {
+        let ext = formatIDs[id]
+        let title = ext.map { ".\($0)" } ?? "main"
+        if busy() { log.notice("shortcut ignored, menu or dialog is open: \(title, privacy: .public)"); return }
+        log.notice("shortcut fired: \(title, privacy: .public)")
+        RunLoop.main.perform(inModes: [.default]) { [self] in
+            exclusively { if let ext { quickCreate(ext) } else { showMenu() } }
+        }
+    }
+
+    // Меню закрыли или окно имени отменили: своих окон нет, но впереди остались бы мы — ввод ушёл бы в никуда,
+    // а следующее сочетание не увидело бы впереди Finder и создало файл на рабочем столе. hide отдаёт фокус прежней программе.
+    func giveFocusBack() {
+        guard settings?.hasOpenWindows != true, !updateWindowOpen else { return }
+        NSApp.hide(nil)
+    }
+
+    // «Переименовать в Finder» включено и работает. Разрешения нет (macOS сбросила его после обновления) — спросим имя окном:
+    // иначе файл молча получил бы имя по умолчанию.
+    func renameAllowed() -> Bool {
+        guard renameInFinder else { return false }
+        if AXIsProcessTrusted() { return true }
+        log.notice("rename in Finder skipped: no Accessibility permission")
+        return false
+    }
+
+    // Обычная регистрация проходит, даже если другая программа взяла сочетание монопольно, — но нажатия до нас не дойдут.
+    // Поэтому сначала пробуем взять его монопольно сами. Обычную чужую регистрацию macOS не показывает: сработают обе программы.
+    func register(code: UInt32, mods: UInt32, id: UInt32, ref: inout EventHotKeyRef?) -> OSStatus {
+        let hk = EventHotKeyID(signature: OSType(0x424C4E4B), id: id) // 'BLNK'
+        var probe: EventHotKeyRef?
+        let status = RegisterEventHotKey(code, mods, hk, GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &probe)
+        if let probe { UnregisterEventHotKey(probe) }
+        return status == noErr ? RegisterEventHotKey(code, mods, hk, GetApplicationEventTarget(), 0, &ref) : status
     }
 }
 
@@ -617,7 +668,9 @@ extension App {
         a.accessoryView = field
         a.window.initialFirstResponder = field
         NSApp.activate(ignoringOtherApps: true)
-        return a.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+        if a.runModal() == .alertFirstButtonReturn { return field.stringValue }
+        giveFocusBack()
+        return nil
     }
 
     // Dot-шаблон: в окне имя шаблона целиком (.env), выделено то, что после точки, — Enter оставит как есть,
@@ -625,12 +678,10 @@ extension App {
     // скрытый файл Finder может не показать, и Enter ушёл бы в чужое выделение
     func createFromDotTemplate(_ template: URL) {
         let name = fillVars(template.lastPathComponent, name: ""), folder = isFolder(template) // {date} и {time} — как у всех
-        let dir = targetDir, point = clickPoint
         let select = NSRange(location: 1, length: max(0, (splitDotName(name, folder: folder).base as NSString).length - 1))
-        guard let typed = renameInFinder ? name
+        guard let typed = renameNow ? name
                 : runNameAlert(folder: folder, icon: NSWorkspace.shared.icon(forFile: template.path), text: name, select: select)
         else { return }
-        targetDir = dir; clickPoint = point // пока окно было открыто, сочетание могли нажать снова
         let (base, ext) = splitDotName(cleanDotName(typed, fallback: name), folder: folder)
         if let url = create(ext: ext, base: base, in: targetDir, template: template) {
             reveal(url, rename: false)

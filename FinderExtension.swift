@@ -6,36 +6,17 @@ import FinderSync
 
 @objc(FinderSync)
 final class FinderSync: FIFinderSync {
-    // Язык — из настроек Blankly (читать их разрешает entitlement в build.sh); не выбран — язык системы, как в приложении
+    // Настройки Blankly, только чтение (разрешает entitlement в build.sh)
+    static let prefs = UserDefaults(suiteName: "app.blankly")
+
+    // Язык — из настроек Blankly; не выбран — язык системы, как в приложении
     static var lang: String {
-        resolveLang(saved: UserDefaults(suiteName: "app.blankly")?.string(forKey: "lang"), preferred: Locale.preferredLanguages)
+        resolveLang(saved: prefs?.string(forKey: "lang"), preferred: Locale.preferredLanguages)
     }
 
-    // Строки расширения: язык → ключ → текст. Нет перевода — английский. Ключи проверяет Tests/StringsTests.swift.
-    static let strings: [String: [String: String]] = [
-        "en": ["text": "Text",
-               "newFile": "New File", "newFolder": "New Folder", "tip": "New file in this folder",
-               "clipboard": "From Clipboard…", "more": "More… (my templates)"],
-        "ru": ["text": "Текст",
-               "newFile": "Новый файл", "newFolder": "Новая папка", "tip": "Новый файл в этой папке",
-               "clipboard": "Из буфера обмена…", "more": "Другое… (мои шаблоны)"],
-        "de": ["text": "Text",
-               "newFile": "Neue Datei", "newFolder": "Neuer Ordner", "tip": "Neue Datei in diesem Ordner",
-               "clipboard": "Aus der Zwischenablage …", "more": "Weitere … (meine Vorlagen)"],
-        "fr": ["text": "Texte",
-               "newFile": "Nouveau fichier", "newFolder": "Nouveau dossier", "tip": "Nouveau fichier dans ce dossier",
-               "clipboard": "Depuis le presse-papiers…", "more": "Autres… (mes modèles)"],
-        "es": ["text": "Texto",
-               "newFile": "Nuevo archivo", "newFolder": "Nueva carpeta", "tip": "Nuevo archivo en esta carpeta",
-               "clipboard": "Desde el portapapeles…", "more": "Más… (mis plantillas)"],
-        "zh-Hans": ["text": "文本",
-                    "newFile": "新建文件", "newFolder": "新建文件夹", "tip": "在此文件夹中新建文件",
-                    "clipboard": "来自剪贴板…", "more": "更多…（我的模板）"],
-        "ja": ["text": "テキスト",
-               "newFile": "新規ファイル", "newFolder": "新規フォルダ", "tip": "このフォルダに新規ファイル",
-               "clipboard": "クリップボードから…", "more": "その他…（マイテンプレート）"],
-    ]
-    static func t(_ k: String) -> String { strings[lang]?[k] ?? strings["en"]?[k] ?? k }
+    // Строки расширения — Resources/Strings/finder/<язык>.lproj/Localizable.strings, проверяет Tests/StringsTests.swift
+    static var stringsBundle = Bundle.main // тесты подставляют папку Resources/Strings/finder
+    static func t(_ k: String) -> String { localized(k, lang, in: stringsBundle) }
 
     // (расширение, название); "folder" — новая папка. Тот же список, что в главном меню Blankly.
     static var formats: [[(ext: String, title: String)]] { FormatList.groups(text: t("text")) }
@@ -75,7 +56,7 @@ final class FinderSync: FIFinderSync {
     // Группы дают разделители, как в главном меню.
     func formatsMenu() -> NSMenu {
         let menu = NSMenu()
-        let prefs = FormatPrefs.stored(in: UserDefaults(suiteName: "app.blankly"))
+        let prefs = FormatPrefs.stored(in: Self.prefs)
         let items = FormatPrefs.menuItems(groups: Self.formats, folder: Self.t("newFolder"), order: prefs.order, hidden: prefs.hidden,
                                           available: { $0.isEmpty || FormatList.app(for: $0) != nil }).shown
         var last: Int?
@@ -117,15 +98,16 @@ final class FinderSync: FIFinderSync {
         if sender.tag == -2 { ext = "clipboard" }
         if sender.tag == 0 { ext = "folder" }
         if sender.tag > 0, sender.tag <= Self.allExts.count { ext = Self.allExts[sender.tag - 1] }
-        if let url = Self.link(dir: dir, ext: ext) { NSWorkspace.shared.open(url) }
+        if let url = Self.link(dir: dir, ext: ext, token: Self.prefs?.string(forKey: LinkToken.key)) { NSWorkspace.shared.open(url) }
     }
 
-    // blankly://new?path=…[&ext=…] — разбирает Blankly (parseLink в Core.swift)
-    static func link(dir: URL, ext: String?) -> URL? {
+    // blankly://new?path=…[&ext=…][&key=…] — разбирает Blankly (parseLink в Core.swift, LinkToken)
+    static func link(dir: URL, ext: String?, token: String? = nil) -> URL? {
         var c = URLComponents()
         c.scheme = "blankly"
         c.host = "new"
         c.queryItems = [URLQueryItem(name: "path", value: dir.path)] + (ext.map { [URLQueryItem(name: "ext", value: $0)] } ?? [])
+            + (token.map { [URLQueryItem(name: LinkToken.param, value: $0)] } ?? [])
         return c.url
     }
 }

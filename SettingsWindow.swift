@@ -251,6 +251,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let dir = panel.url,
               dir.standardizedFileURL != userTemplatesDir.standardizedFileURL else { return }
+        // копия ушла бы сама в себя: сотни вложенных папок
+        if isInside(dir, of: userTemplatesDir) { note.stringValue = L("templatesInside"); return }
+        note.stringValue = ""
         let fm = FileManager.default
         // dot-шаблоны (.env) переносим тоже, служебное (.DS_Store) — нет
         for item in templateCandidates(in: userTemplatesDir) {
