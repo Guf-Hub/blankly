@@ -3,7 +3,9 @@
 
 Какие инструменты гонять — scripts/quality-tools.json проекта:
   {"tools": {"eslint": {}, "tsc": {"cwd": "web"}, "detekt": {"cmd": [...], "pattern": "^(?P<file>[^:]+):\\d+"}}}
-  {} — готовые настройки из BUILTIN; поля cmd, cwd, env, pattern, parser, ok_codes перекрывают их; свой инструмент — cmd + pattern.
+  {} — готовые настройки из BUILTIN; поля cmd, cwd, env, pattern, parser, report, ok_codes перекрывают их; свой инструмент — cmd + pattern.
+  report — шаблон XML-отчёта от cwd (** — любые подпапки): Checkstyle, PMD, SpotBugs пишут находки в файл, а не в вывод.
+    Старые отчёты удаляются до запуска: упавшая сборка не оставит вчерашний «чистый» отчёт.
   env — переменные окружения для команды ({"ИМЯ": "значение"}), поверх окружения запуска.
   ok_codes — коды выхода штатной работы (с находками и без); любой другой код = инструмент упал, даже если находки есть.
   У готовых настроек свои ok_codes; у своего инструмента по умолчанию [0] (grep — [0, 1]).
@@ -21,32 +23,36 @@ python3 scripts/quality_baseline.py --strict      + отказ при несжа
 python3 scripts/quality_baseline.py --update [--init]
 python3 scripts/quality_baseline.py --report [N]  N файлов с наибольшим числом находок по каждому инструменту
 python3 scripts/quality_baseline.py --rename <старый> <новый>   перенос файла: его записи во всех базах переезжают без роста
+python3 scripts/quality_baseline.py --reinit --only <инструмент>   база инструмента заново (обновили линтер или его команду)
 python3 scripts/quality_baseline.py --audit       что есть в проекте по стекам: конфиг, CI, хук (только чтение)
 """
-import json, os, re, subprocess, sys, tempfile
+import glob, json, os, re, subprocess, sys, tempfile
+import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Копия в scripts/ проекта — корень над ней; запуск из папки скилла (рядом SKILL.md) — корень = текущая папка.
 ROOT = os.getcwd() if os.path.exists(os.path.join(os.path.dirname(HERE), "SKILL.md")) else os.path.dirname(HERE)
 CONFIG = os.path.join(ROOT, "scripts", "quality-tools.json")
 BASELINE = os.path.join(ROOT, "scripts", "quality-baseline.json")
-VERSION = "2026.12.07.5"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — предупреждение
+VERSION = "2026.12.27.1"  # ГГГГ.ММ.ДД[.N], N — правка за тот же день; копия в проекте старше — отказ
 NPX = ["npx", "--no-install"]  # только то, что стоит в проекте: ничего не скачивать
 JSCPD_OUT = "{tmp}"           # в cmd jscpd подставляется временная папка отчёта
 
 # Отключения проверок прячут находку комментарием — считаем их, чтобы новое отключение тоже было ростом.
 SUPPRESS = (r"eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck|oxlint-disable|biome-ignore|type: *ignore|noqa|"
-            r"pyright: *ignore|nolint|swiftlint:disable|@Suppress|NOSONAR|# *nosec")
+            r"pyright: *ignore|nolint|swiftlint:disable|@Suppress|NOSONAR|# *nosec|NOPMD|CHECKSTYLE[:.]OFF")
 # Находка отключения — маркер и правило («noqa: F401», «eslint-disable-next-line no-undef»), а не вся строка: правка кода
 # на той же строке (переименование, формат) иначе давала «новое» + «ушло», а --update при росте базу не пишет — тупик.
 SUPPRESS_MSG = (r"(?:eslint|oxlint)-disable(?:-next-line|-line)?(?:\s+[\w@/,\s-]*?)?(?=\s*(?:--|\*/|$))"
                 r"|biome-ignore\S*(?:\s+[\w/]+)?|@ts-(?:ignore|expect-error|nocheck)|type:\s*ignore(?:\[[^\]]*\])?"
                 r"|noqa(?::\s*[A-Z0-9, ]*[A-Z0-9])?|pyright:\s*ignore(?:\[[^\]]*\])?|nolint(?::[\w,]+)?"
-                r"|swiftlint:disable(?::\S+)?(?:\s+\w+)*|@Suppress(?:Warnings)?(?:\([^)]*\))?|NOSONAR|#\s*nosec")
+                r"|swiftlint:disable(?::\S+)?(?:\s+\w+)*|@Suppress(?:Warnings|FBWarnings)?(?:\([^)]*\))?|NOSONAR|#\s*nosec"
+                r"|NOPMD|CHECKSTYLE[:.]OFF(?::\s*\w+)?")
 # Отключение с причиной на той же строке — намеренное, не долг: «// eslint-disable-next-line x -- причина»,
-# «# noqa: F401 -- причина» (или «— причина», «  # причина»). Атомарная группа (?>…) не даёт регэкспу укоротить правило
-# («F40» вместо «F401»), чтобы обойти проверку причины.
-SUPPRESS_REASON = r"\s*(?:--|—|#)\s*\S"
+# «# noqa: F401 -- причина» (или «— причина», «  # причина»); Java — «@SuppressWarnings("x") // причина»,
+# «// NOPMD - причина» (так пишет причину сам PMD). «- » — только с пробелом: «nolint:foo-bar» причиной не станет.
+# Атомарная группа (?>…) не даёт регэкспу укоротить правило («F40» вместо «F401»), чтобы обойти проверку причины.
+SUPPRESS_REASON = r"\s*(?:--|—|#|//|-\s)\s*\S"
 SUPPRESS_LINE = r"^(?P<file>[^:]+):\d+:.*?(?P<msg>(?>" + SUPPRESS_MSG + "))"
 BUILTIN = {
     "eslint": {"cmd": NPX + ["eslint", "-f", "json", "."], "parser": "eslint", "ok_codes": [0, 1]},
@@ -57,7 +63,8 @@ BUILTIN = {
     "knip": {"cmd": NPX + ["knip", "--reporter", "json"], "parser": "knip", "ok_codes": [0, 1],
              "env": {"KNIP_DISABLE_RAW_TRANSFER": "1"}},
     "jscpd": {"cmd": NPX + ["jscpd", "--reporters", "json", "--output", JSCPD_OUT, "--silent",
-                            "--ignore", "**/node_modules/**,**/dist/**,**/build/**,**/.venv/**", "."], "parser": "jscpd",
+                            "--ignore", "**/node_modules/**,**/dist/**,**/build/**,**/.venv/**,**/target/**,**/.gradle/**",
+                            "."], "parser": "jscpd",
               "ok_codes": [0, 1]},
     "ruff": {"cmd": ["ruff", "check", "--output-format", "json", "."], "parser": "ruff", "ok_codes": [0, 1]},
     "mypy": {"cmd": ["mypy", ".", "--no-error-summary"], "pattern": r"^(?P<file>[^:\s]+\.pyi?):\d+: error", "ok_codes": [0, 1]},
@@ -68,6 +75,14 @@ BUILTIN = {
     "staticcheck": {"cmd": ["staticcheck", "./..."], "pattern": r"^(?P<file>[^:\s]+\.go):\d+:\d+: ", "ok_codes": [0, 1]},
     "swiftlint": {"cmd": ["swiftlint", "lint", "--quiet"], "pattern": r"^(?P<file>.+?\.swift):\d+(:\d+)?: (warning|error)",
                   "ok_codes": [0, 2]},
+    # Java — через Gradle (--continue: находки одного модуля не останавливают другие); код 1 — находки при ignoreFailures
+    # false. Упавшая сборка тоже даёт 1, но отчёта тогда нет — отказ. Maven — свои cmd и report (SKILL.md, режим 2).
+    "checkstyle": {"cmd": ["./gradlew", "checkstyleMain", "--continue", "-q"], "parser": "checkstyle",
+                   "report": "**/build/reports/checkstyle/main.xml", "ok_codes": [0, 1]},
+    "pmd": {"cmd": ["./gradlew", "pmdMain", "--continue", "-q"], "parser": "pmd",
+            "report": "**/build/reports/pmd/main.xml", "ok_codes": [0, 1]},
+    "spotbugs": {"cmd": ["./gradlew", "spotbugsMain", "--continue", "-q"], "parser": "spotbugs",
+                 "report": "**/build/reports/spotbugs/main.xml", "ok_codes": [0, 1]},
     # База и конфиг храповика сами содержат тексты отключений — без исключения они находились бы после первого коммита.
     "suppressions": {"cmd": ["git", "grep", "-nIE", SUPPRESS, "--", ".", ":!scripts/quality_baseline.py",
                              ":!scripts/quality-baseline.json", ":!scripts/quality-tools.json",
@@ -130,7 +145,57 @@ def parse_pyright(out, _tmp):
     return [(d["file"], f"{d.get('rule', '')}: {d.get('message')}") for d in diags if d.get("severity") == "error"]
 
 
-PARSERS = {"eslint": parse_eslint, "knip": parse_knip, "jscpd": parse_jscpd, "ruff": parse_ruff, "pyright": parse_pyright}
+# XML-отчёты (Java): вместо вывода парсер получает список файлов отчёта (поле report).
+
+def xml_items(reports, file_tag, item_tag):
+    """(файл, элемент находки) из XML-отчётов; теги без пространства имён (у PMD оно есть)."""
+    tag = lambda el: el.tag.rsplit("}", 1)[-1]
+    return [(f, e) for r in reports for f in ET.parse(r).getroot().iter() if tag(f) == file_tag
+            for e in f if tag(e) == item_tag]
+
+
+def parse_checkstyle(reports, _tmp):
+    """Формат Checkstyle — его же пишут detekt (--report xml) и ktlint (--reporter=checkstyle). Правило — хвост source."""
+    found = [(f.get("name"), f"{e.get('source', '').rsplit('.', 1)[-1]}: {e.get('message')}")
+             for f, e in xml_items(reports, "file", "error")]
+    # Checkstyle пишет на языке системы: база с русскими сообщениями в CI (английская локаль) — вся «новая».
+    if any(re.search("[а-яА-Я]", msg) for _, msg in found):
+        raise ValueError('сообщения на языке системы — в CI они будут другими; добавь в модуль Checker конфига '
+                         '<property name="localeLanguage" value="en"/>')
+    return found
+
+
+def parse_pmd(reports, _tmp):
+    return [(f.get("name"), f"{v.get('rule')}: {(v.text or '').strip()}") for f, v in xml_items(reports, "file", "violation")]
+
+
+def spotbugs_file(bug, src_dirs):
+    """SpotBugs пишет путь от корня исходников (com/x/Foo.java) — ищем его в папках <SrcDir> отчёта.
+    Главная строка — прямой потомок BugInstance; нет её — первая из вложенных (Class, Method)."""
+    line = bug.find("SourceLine")
+    line = line if line is not None else bug.find(".//SourceLine")
+    rel = line.get("sourcepath", "") if line is not None else ""
+    return next((os.path.join(d, rel) for d in src_dirs if os.path.exists(os.path.join(d, rel))), rel)
+
+
+def spotbugs_where(bug):
+    """Класс.метод находки (и поле, если есть): текстов сообщений в XML нет без xml:withMessages, а место есть всегда."""
+    parts = [(bug.find(t).get("name") if t != "Class" else bug.find(t).get("classname"))
+             for t in ("Class", "Method", "Field") if bug.find(t) is not None]
+    return ".".join(p for p in parts if p)
+
+
+def parse_spotbugs(reports, _tmp):
+    found = []
+    for r in reports:
+        root = ET.parse(r).getroot()
+        src_dirs = [d.text for d in root.iter("SrcDir") if d.text]
+        found += [(spotbugs_file(b, src_dirs), f"{b.get('type')}: {spotbugs_where(b)}") for b in root.iter("BugInstance")]
+    return found
+
+
+PARSERS = {"eslint": parse_eslint, "knip": parse_knip, "jscpd": parse_jscpd, "ruff": parse_ruff, "pyright": parse_pyright,
+           "checkstyle": parse_checkstyle, "pmd": parse_pmd, "spotbugs": parse_spotbugs}
 
 
 def parse_pattern(pattern):
@@ -150,6 +215,7 @@ def finding_key(text):
     её не меняли."""
     text = re.sub(r"\b\d+:\d+\b|\(\d+,\d+\)", "", str(text).replace(ROOT + os.sep, ""))
     text = re.sub(r"\bline \d+\b", "line N", text)  # «from line 16», «defined on line 40» — ruff F402/F811, mypy
+    text = re.sub(r"\((?:can|cannot) be auto-corrected\)", "", text)  # хвост ktlint: есть не во всех версиях
     return re.sub(r"\s+", " ", text).strip()[:300]
 
 
@@ -186,10 +252,28 @@ def install_hint(cwd, missing):
     return ": выполни npm ci" + ("" if pkg == "." else f" --prefix {pkg}")
 
 
+def clear_reports(spec, cwd):
+    """Старые XML-отчёты (поле report) — удалить до запуска: упавшая сборка не оставит вчерашний «чистый» отчёт."""
+    for old in glob.glob(os.path.join(cwd, spec["report"]), recursive=True) if "report" in spec else []:
+        os.remove(old)
+
+
+def parser_input(name, spec, cwd, res):
+    """Что отдать парсеру: вывод команды или список свежих XML-отчётов; отчёта нет — отказ."""
+    if "report" not in spec:
+        return res.stdout
+    found = sorted(glob.glob(os.path.join(cwd, spec["report"]), recursive=True))
+    if not found:
+        sys.exit(f"✗ quality [{name}]: отчёта {spec['report']} нет (код выхода {res.returncode}) — сборка упала "
+                 f"или отчёт XML не включён: {(res.stderr or res.stdout).strip()[-500:]}")
+    return found
+
+
 def run_tool(name, spec):
     """{файл: {находка: сколько раз}}. Отказ, если инструмент упал или его вывод не разобрать."""
     cwd = os.path.join(ROOT, spec.get("cwd", "."))
     parser = PARSERS[spec["parser"]] if "parser" in spec else parse_pattern(spec["pattern"])
+    clear_reports(spec, cwd)
     with tempfile.TemporaryDirectory() as tmp:
         cmd = [a.replace(JSCPD_OUT, tmp) for a in spec["cmd"]]
         try:
@@ -197,8 +281,8 @@ def run_tool(name, spec):
         except FileNotFoundError as e:
             sys.exit(f"✗ quality [{name}]: не найдено {e.filename} — инструмент не установлен{install_hint(cwd, e.filename)}")
         try:
-            files = parser(res.stdout, tmp)
-        except (ValueError, KeyError, OSError) as e:
+            files = parser(parser_input(name, spec, cwd, res), tmp)
+        except (ValueError, KeyError, OSError, ET.ParseError) as e:
             sys.exit(f"✗ quality [{name}]: вывод не разобрать ({e}); stderr: {res.stderr.strip()[-500:]}")
     if res.returncode not in spec.get("ok_codes", [0]):
         sys.exit(f"✗ quality [{name}]: код выхода {res.returncode} — инструмент упал (находок разобрано: {len(files)}): "
@@ -314,19 +398,25 @@ CHECKS = {
     "Swift": {"линтер": ["swiftlint"], "мусор": ["periphery"], "копипаста": ["jscpd"],
               "тесты": ["xcodebuild test", "swift test"], "сложность": ["cyclomatic_complexity", "complexity"],
               "размер файла": ["file_length", "type_body_length"]},
-    "Kotlin/Java": {"линтер": ["detekt", "ktlint", "checkstyle", "spotbugs"], "копипаста": ["jscpd", "cpd"],
-                    "тесты": ["gradlew test", "gradle test", "gradlew check", "mvn test", "mvn verify"], "покрытие": ["jacoco", "kover"], "зависимости": ["dependency-check"],
-                    "сложность": ["complexity"], "размер файла": ["LargeClass"],
+    "Kotlin/Java": {"линтер": ["detekt", "ktlint", "checkstyle", "spotbugs", "pmd", "errorprone", "error-prone"],
+                    "мусор": ["UnusedPrivateMethod", "UnusedPrivateField", "UnusedLocalVariable", "UnusedPrivateMember"],
+                    "копипаста": ["jscpd", "cpd"],
+                    "тесты": ["gradlew test", "gradle test", "gradlew check", "gradlew build", "mvn test", "mvn verify",
+                              "mvnw test", "mvnw verify", "mvn install", "mvnw install"],
+                    "покрытие": ["jacoco", "kover"],
+                    "зависимости": ["dependency-check", "dependencycheck", "snyk"],
+                    "сложность": ["complexity"], "размер файла": ["LargeClass", "FileLength", "NcssCount", "ExcessiveClassLength"],
                     "связность": ["archunit", "konsist"]},
 }
 CONFIG_FILES = ["package.json", "pyproject.toml", "setup.cfg", "requirements.txt", "requirements-dev.txt",
                 "eslint.config.js", "eslint.config.mjs", "eslint.config.ts", ".eslintrc.json", ".eslintrc.js", ".eslintrc.cjs",
                 "biome.json", "knip.json", "knip.ts", ".jscpd.json", "ruff.toml", ".ruff.toml", "mypy.ini",
                 "pyrightconfig.json", ".golangci.yml", ".golangci.yaml", ".swiftlint.yml", "detekt.yml",
-                "build.gradle.kts", "build.gradle", "pom.xml", "Makefile", "go.mod", ".dependency-cruiser.js",
+                "build.gradle.kts", "build.gradle", "pom.xml", "gradle/libs.versions.toml", "config/checkstyle/checkstyle.xml",
+                "checkstyle.xml", "config/pmd/ruleset.xml", "pmd-ruleset.xml", "config/detekt/detekt.yml", "Makefile", "go.mod", ".dependency-cruiser.js",
                 ".dependency-cruiser.cjs", ".dependency-cruiser.json", ".madgerc", ".importlinter", ".go-arch-lint.yml"]
 CI_GLOBS = [".github/workflows", ".gitlab-ci.yml", ".circleci", "bitbucket-pipelines.yml", "azure-pipelines.yml"]
-HOOK_GLOBS = [".husky", "lefthook.yml", ".lefthook.yml", ".pre-commit-config.yaml", "scripts/git-hooks", ".git/hooks/pre-push",
+HOOK_GLOBS = [".husky", "lefthook.yml", ".lefthook.yml", ".pre-commit-config.yaml", "scripts/git-hooks", ".githooks", ".git/hooks/pre-push",
               ".git/hooks/pre-commit"]
 
 
@@ -366,7 +456,7 @@ def audit():
     dirs = project_dirs()
     stacks = stacks_found(dirs)
     if not stacks:
-        sys.exit("✗ quality: стек не распознан — нет package.json, pyproject.toml, go.mod, Package.swift, *.swift, build.gradle")
+        sys.exit("✗ quality: стек не распознан — нет package.json, pyproject.toml, go.mod, Package.swift, *.swift, build.gradle, pom.xml")
     configs, ci, hooks = collect(CONFIG_FILES, dirs), collect(CI_GLOBS, [ROOT]), collect(HOOK_GLOBS, [ROOT])
     print("Совпадения по словам — это улики, не вердикт: открой файл и проверь (слово могло встретиться в комментарии).")
     for stack, places in stacks.items():
@@ -375,7 +465,8 @@ def audit():
         for check_name, words in CHECKS[stack].items():
             cells = [", ".join(where(words, t)) or "—" for t in (configs, ci, hooks)]
             print(f"| {check_name} | " + " | ".join(cells) + " |")
-    copies = stale_copies(os.path.join(ROOT, "scripts"), "complexity-guard", ["complexity_guard.py", "complexity_guard_eslint.mjs"])
+    copies = stale_copies(os.path.join(ROOT, "scripts"), "complexity-guard", ["complexity_guard.py", "complexity_guard_eslint.mjs",
+                                                                                       "complexity_guard_oxlint.mjs"])
     copies += stale_copies(os.path.join(ROOT, "scripts"), "quality-baseline", ["quality_baseline.py"])
     if copies:
         print("\n## Устаревшие копии стражей в проекте\n" + "\n".join(f"- {c}" for c in copies))
@@ -425,22 +516,42 @@ def init_missing(base, results):
     return {n: r for n, r in results.items() if n not in missing}
 
 
+def reinit(base, results):
+    """--reinit --only <инструмент>: база инструмента заново — после обновления линтера или смены его команды
+    сообщения другие, и обычный --update отказал бы (всё «новое»). Без --only не работает: остальные базы не трогаем."""
+    for name, cur in results.items():
+        was = sum(map(total, base.get(name, {}).values()))
+        print(f"quality [{name}]: база заново — было находок {was}, стало {sum(map(total, cur.values()))}")
+        base.pop(name, None)
+    write_base(base, results, True)
+
+
+def stop_if_stale():
+    """Копия в проекте старше скилла — отказ: проверять устаревшими правилами нельзя. В CI скилла нет — молчит."""
+    stale = stale_copies(HERE, "quality-baseline", ["quality_baseline.py"])
+    if stale:
+        sys.exit("\n".join(f"✗ quality: {line}" for line in stale))
+
+
 def main():
     args = sys.argv[1:]
     if "--version" in args:
         return print(VERSION)
-    for line in stale_copies(HERE, "quality-baseline", ["quality_baseline.py"]):
-        print(f"⚠ quality: {line}", file=sys.stderr)
-    if "--audit" in args:
+    if "--audit" in args:  # сам перечислит устаревшие копии
         return audit()
+    stop_if_stale()
     if "--rename" in args:
         return rename(args)
+    if "--reinit" in args and "--only" not in args:
+        sys.exit("✗ quality: --reinit только с --only <инструмент> — базы остальных не трогаем")
     tools = selected(load_tools(), args)
     results = {name: run_tool(name, spec) for name, spec in tools.items()}
     if "--report" in args:
         i = args.index("--report")
         return report(results, int(args[i + 1]) if args[i + 1:i + 2] and args[i + 1].isdigit() else 20)
     base = read_base()
+    if "--reinit" in args:
+        return reinit(base, results)
     if "--init" in args and "--update" in args:
         results = init_missing(base, results)
         if not results:
