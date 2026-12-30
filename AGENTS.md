@@ -29,7 +29,7 @@ Review before the PR (AI agents):
 
 ## Rules
 
-- **Strings:** every UI string lives in `translations` in `Core.swift` (app) or `FinderSync.strings` in `FinderExtension.swift` (extension) and must exist in all 7 languages: en, ru, de, fr, es, zh-Hans, ja. `Tests/StringsTests.swift` fails otherwise. The macOS prompt for Finder access is in `Resources/InfoPlist/<lang>.lproj`, also in all 7.
+- **Strings:** every UI string lives in `Resources/Strings/app/<lang>.lproj/Localizable.strings` (app, used as `L("key")`) or `Resources/Strings/finder/<lang>.lproj/Localizable.strings` (extension, `t("key")`) and must exist in all 7 languages: en, ru, de, fr, es, zh-Hans, ja. `Tests/StringsTests.swift` fails otherwise. The macOS prompt for Finder access is in `InfoPlist.strings` next to the app strings, also in all 7.
 - Product names are not translated: Word, Excel, PowerPoint, LibreOffice Writer/Calc/Impress, Markdown, JSON, etc.
 - **Formats:** the built-in list is `FormatList.groups` in `Formats.swift`. A new format also needs a starter file (`Resources/templates/empty.<ext>`, described in `Tests/TemplatesTests.swift`) or an entry in `starterText` in `main.swift` if an empty file is not a valid document.
 - Settings live in `UserDefaults` domain `app.blankly`; the Finder extension reads them read-only. Don't rename existing keys: installed users would lose their settings.

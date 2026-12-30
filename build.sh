@@ -37,7 +37,8 @@ ditto "$SPARKLE/Sparkle.framework" "$OUT/Contents/Frameworks/Sparkle.framework"
 
 # 1б. Расширение Finder (пункт «Новый файл…» в правом клике)
 EXT="$OUT/Contents/PlugIns/BlanklyFinder.appex"
-mkdir -p "$EXT/Contents/MacOS"
+mkdir -p "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
+cp -R Resources/Strings/finder/*.lproj "$EXT/Contents/Resources/"
 for arch in arm64 x86_64; do
   swiftc -O -target "$arch-apple-macos13" -application-extension -module-name BlanklyFinder \
     -Xlinker -e -Xlinker _NSExtensionMain -o "build/obj/ext-$arch" FinderExtension.swift Formats.swift FormatOrder.swift Languages.swift Clipboard.swift LinkToken.swift
@@ -52,6 +53,7 @@ cat > "$EXT/Contents/Info.plist" <<EOF
 	<key>CFBundleDisplayName</key><string>$NAME</string>
 	<key>CFBundleIdentifier</key><string>app.blankly.finder</string>
 	<key>CFBundleExecutable</key><string>BlanklyFinder</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
 	<key>CFBundlePackageType</key><string>XPC!</string>
 	<key>CFBundleShortVersionString</key><string>$VERSION</string>
 	<key>CFBundleVersion</key><string>$VERSION</string>
@@ -80,7 +82,7 @@ iconutil -c icns "$ICONSET" -o "$OUT/Contents/Resources/AppIcon.icns"
 
 # 3. Шаблоны офисных файлов и Info.plist
 cp Resources/templates/empty.* "$OUT/Contents/Resources/templates/"
-cp -R Resources/InfoPlist/*.lproj "$OUT/Contents/Resources/"   # переводы запроса доступа к Finder
+cp -R Resources/Strings/app/*.lproj "$OUT/Contents/Resources/"   # переводы; по этим папкам macOS узнаёт языки программы
 cat > "$OUT/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -92,7 +94,6 @@ cat > "$OUT/Contents/Info.plist" <<EOF
 	<key>CFBundleExecutable</key><string>$NAME</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleDevelopmentRegion</key><string>en</string>
-	<key>CFBundleLocalizations</key><array><string>en</string><string>ru</string><string>de</string><string>fr</string><string>es</string><string>zh-Hans</string><string>ja</string></array>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$VERSION</string>
 	<key>CFBundleVersion</key><string>$VERSION</string>

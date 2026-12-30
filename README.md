@@ -178,12 +178,13 @@ The first build downloads [Sparkle](https://github.com/sparkle-project/Sparkle) 
 |---|---|
 | `main.swift` | The app: menu, file creation, shortcuts |
 | `SettingsWindow.swift` | Settings and Formats windows |
-| `Core.swift` | Logic without UI: strings in 7 languages, names, templates and variables, clipboard, shortcut conflicts |
+| `Core.swift` | Logic without UI: names, templates and variables, clipboard, shortcut conflicts |
 | `Formats.swift` | The list of built-in formats (shared with the Finder extension) |
 | `FormatOrder.swift` | Format order and hiding (shared with the Finder extension) |
 | `Languages.swift` | Supported languages and choosing one (shared with the Finder extension) |
 | `FinderExtension.swift` | The Finder extension: right-click menu and toolbar button |
 | `icon.swift` | Draws the app icon |
+| `Resources/Strings` | Interface texts in 7 languages (`.strings`): the app and the Finder extension |
 | `Resources/templates` | Empty Office documents |
 | `build.sh`, `sign.sh`, `release.sh` | Build, sign, publish |
 

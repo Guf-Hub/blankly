@@ -37,7 +37,7 @@ func testAuditFixes() {
     check(!trusted("угадал"), "ссылка с чужим ключом — чужая")
 }
 
-// Запрос доступа к Finder переведён на все языки (dir — Resources/InfoPlist)
+// Запрос доступа к Finder переведён на все языки (dir — Resources/Strings/app)
 func testInfoPlistStrings(dir: String) {
     var texts: [String] = []
     for code in allLangs {
