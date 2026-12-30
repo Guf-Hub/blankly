@@ -17,15 +17,17 @@ MODE=$1; APP=$2
 CERT_NAME="Blankly Self-Signed"
 # отпечаток сертификата из Связки ключей; пусто — его нет
 self_signed() { security find-identity -p codesigning | sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"$CERT_NAME\".*/\1/p" | head -1 }
-IDENTITY=${SIGN_IDENTITY:-$(self_signed)}
-IDENTITY=${IDENTITY:--}
+SELF=$(self_signed)
+IDENTITY=${SIGN_IDENTITY:-${SELF:--}}
+# без Developer ID: ни hardened runtime, ни нотаризации. Developer ID можно задать и именем, и отпечатком
+PLAIN=; if [[ "$IDENTITY" == "-" || "$IDENTITY" == "$SELF" || "$IDENTITY" == "$CERT_NAME" ]]; then PLAIN=1; fi
 NAME=${APP:t:r}
 
 case "$MODE" in
 sign)
   EXT="$APP/Contents/PlugIns/BlanklyFinder.appex"
   EXT_ENT=$3
-  if [[ "$IDENTITY" != "Developer ID"* ]]; then
+  if [[ -n "$PLAIN" ]]; then
     # ad-hoc или самоподписанный: расширение (с песочницей), потом приложение. Без hardened runtime:
     # с ним приложение без Team ID не загрузит Sparkle.framework
     codesign --force --sign "$IDENTITY" --entitlements "$EXT_ENT" "$EXT"
@@ -58,7 +60,7 @@ EOF
 
 notarize)
   VERSION=$3
-  if [[ "$IDENTITY" != "Developer ID"* ]]; then echo "нет Developer ID: нотаризация пропущена"; exit 0; fi
+  if [[ -n "$PLAIN" ]]; then echo "нет Developer ID: нотаризация пропущена"; exit 0; fi
   : "${NOTARY_KEY_PATH:?нет NOTARY_KEY_PATH}" "${NOTARY_KEY_ID:?нет NOTARY_KEY_ID}" "${NOTARY_ISSUER_ID:?нет NOTARY_ISSUER_ID}"
   NOTARIZE=(xcrun notarytool submit --wait --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
   OUTDIR=${APP:h}
@@ -82,7 +84,7 @@ notarize)
   ;;
 
 make-cert)
-  [[ -z "$(self_signed)" ]] || { echo "Сертификат «$CERT_NAME» уже есть в Связке ключей"; exit 0 }
+  [[ -z "$SELF" ]] || { echo "Сертификат «$CERT_NAME» уже есть в Связке ключей"; exit 0 }
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
   printf '%s\n' '[req]' 'distinguished_name=dn' 'x509_extensions=ext' 'prompt=no' '[dn]' "CN=$CERT_NAME" '[ext]' \
     'basicConstraints=critical,CA:false' 'keyUsage=critical,digitalSignature' 'extendedKeyUsage=critical,codeSigning' > "$TMP/cert.cnf"

@@ -6,9 +6,12 @@ import FinderSync
 
 @objc(FinderSync)
 final class FinderSync: FIFinderSync {
-    // Язык — из настроек Blankly (читать их разрешает entitlement в build.sh); не выбран — язык системы, как в приложении
+    // Настройки Blankly, только чтение (разрешает entitlement в build.sh)
+    static let prefs = UserDefaults(suiteName: "app.blankly")
+
+    // Язык — из настроек Blankly; не выбран — язык системы, как в приложении
     static var lang: String {
-        resolveLang(saved: UserDefaults(suiteName: "app.blankly")?.string(forKey: "lang"), preferred: Locale.preferredLanguages)
+        resolveLang(saved: prefs?.string(forKey: "lang"), preferred: Locale.preferredLanguages)
     }
 
     // Строки расширения: язык → ключ → текст. Нет перевода — английский. Ключи проверяет Tests/StringsTests.swift.
@@ -75,7 +78,7 @@ final class FinderSync: FIFinderSync {
     // Группы дают разделители, как в главном меню.
     func formatsMenu() -> NSMenu {
         let menu = NSMenu()
-        let prefs = FormatPrefs.stored(in: UserDefaults(suiteName: "app.blankly"))
+        let prefs = FormatPrefs.stored(in: Self.prefs)
         let items = FormatPrefs.menuItems(groups: Self.formats, folder: Self.t("newFolder"), order: prefs.order, hidden: prefs.hidden,
                                           available: { $0.isEmpty || FormatList.app(for: $0) != nil }).shown
         var last: Int?
@@ -117,8 +120,7 @@ final class FinderSync: FIFinderSync {
         if sender.tag == -2 { ext = "clipboard" }
         if sender.tag == 0 { ext = "folder" }
         if sender.tag > 0, sender.tag <= Self.allExts.count { ext = Self.allExts[sender.tag - 1] }
-        let token = UserDefaults(suiteName: "app.blankly")?.string(forKey: LinkToken.key)
-        if let url = Self.link(dir: dir, ext: ext, token: token) { NSWorkspace.shared.open(url) }
+        if let url = Self.link(dir: dir, ext: ext, token: Self.prefs?.string(forKey: LinkToken.key)) { NSWorkspace.shared.open(url) }
     }
 
     // blankly://new?path=…[&ext=…][&key=…] — разбирает Blankly (parseLink в Core.swift, LinkToken)

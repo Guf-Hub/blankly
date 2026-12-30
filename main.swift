@@ -188,7 +188,7 @@ func buildMainMenu() {
 final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate {
     var targetDir = desktopURL
     var working = false // идёт создание: меню или окно имени открыто (exclusively)
-    var renameNow = false // это создание — без окна имени, с переименованием в Finder (canRename)
+    var renameNow = false // это создание — без окна имени, с переименованием в Finder (renameAllowed)
     var clickPoint = NSPoint.zero // где был курсор при вызове меню — туда ставим файл на рабочем столе
     var hotKeyRef: EventHotKeyRef?
     var formatRefs: [EventHotKeyRef] = []
@@ -270,7 +270,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         let ours = LinkToken.isOurs(url, in: defaults) // чужая ссылка: имя спрашиваем всегда, молча не создаём
         switch parseLink(url, knownExts: known, isDir: { var d: ObjCBool = false
             return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }) {
-        case .menu(let dir): showMenu(in: dir)
+        case .menu(let dir): showMenu(in: dir, canRename: ours)
         // буфер читаем здесь: у расширения Finder в песочнице доступа к нему может не быть
         case .clipboard(let dir): aim(at: dir, canRename: ours); pasteFromClipboard()
         case .create(let dir, let ext): aim(at: dir, canRename: ours); pick(ext: ext)
@@ -304,11 +304,10 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         pick(ext: ext)
     }
 
-    func showMenu(in dir: URL? = nil) {
+    func showMenu(in dir: URL? = nil, canRename: Bool = true) {
         // Где пользователь, там и создаём: в Finder — открытая папка (или стол, если кликнул по столу),
         // в любой другой программе или из Дока — рабочий стол.
-        targetDir = dir ?? hereDir()
-        renameNow = renameAllowed()
+        aim(at: dir ?? hereDir(), canRename: canRename)
 
         let menu = NSMenu()
         if let v = updateVersion {
@@ -334,8 +333,6 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
         }
         addTemplateItems(to: menu)
         addTailItems(to: menu)
-        NSApp.activate(ignoringOtherApps: true)
-        clickPoint = NSEvent.mouseLocation
         if !menu.popUp(positioning: nil, at: menuPoint(for: menu.size), in: nil) { giveFocusBack() }
     }
 
@@ -401,7 +398,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
             let hint = fillVars(template.deletingPathExtension().lastPathComponent, name: "").trimmingCharacters(in: .whitespaces)
             if !hint.isEmpty { fallback = isFolder(template) ? fillVars(template.lastPathComponent, name: "").trimmingCharacters(in: .whitespaces) : hint }
         }
-        guard let base = askName(ext: ext, fallback: fallback) else { giveFocusBack(); return }
+        guard let base = askName(ext: ext, fallback: fallback) else { return }
         if let url = create(ext: ext, base: base, in: targetDir, template: template) {
             reveal(url)
         } else {
@@ -450,7 +447,7 @@ final class App: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate 
 
     func pasteFromClipboard() {
         guard let clip = clipboardContent() else { NSSound.beep(); giveFocusBack(); return }
-        guard let base = askName(ext: clip.ext, fallback: L("clipName")) else { giveFocusBack(); return }
+        guard let base = askName(ext: clip.ext, fallback: L("clipName")) else { return }
         let url = freeURL(in: targetDir, base: base, ext: clip.ext)
         do {
             try writeNewFile(clip.data, to: url)
@@ -671,7 +668,9 @@ extension App {
         a.accessoryView = field
         a.window.initialFirstResponder = field
         NSApp.activate(ignoringOtherApps: true)
-        return a.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+        if a.runModal() == .alertFirstButtonReturn { return field.stringValue }
+        giveFocusBack()
+        return nil
     }
 
     // Dot-шаблон: в окне имя шаблона целиком (.env), выделено то, что после точки, — Enter оставит как есть,
@@ -682,7 +681,7 @@ extension App {
         let select = NSRange(location: 1, length: max(0, (splitDotName(name, folder: folder).base as NSString).length - 1))
         guard let typed = renameNow ? name
                 : runNameAlert(folder: folder, icon: NSWorkspace.shared.icon(forFile: template.path), text: name, select: select)
-        else { giveFocusBack(); return }
+        else { return }
         let (base, ext) = splitDotName(cleanDotName(typed, fallback: name), folder: folder)
         if let url = create(ext: ext, base: base, in: targetDir, template: template) {
             reveal(url, rename: false)

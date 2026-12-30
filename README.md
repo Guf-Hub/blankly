@@ -74,7 +74,7 @@ Open the menu (Control + Option + N) → **Settings…** at the bottom.
 | Open at login | Starts Blankly in the background when you log in, so the shortcut always works. |
 | Finder right-click | **Turn On…** opens the macOS list of Finder extensions; enable Blankly there. |
 | Open file right after creating | Off by default. When on, a new file opens in its default app. A folder is only selected in Finder. If nothing can open the file, it is just selected. |
-| Don't ask for a name — rename in Finder | Off by default. When on, the file is created at once and Finder starts renaming it, as with its own New Folder. Needs the Accessibility permission (macOS asks once); without it Blankly asks for the name as usual. |
+| Don't ask for a name — rename in Finder | Off by default. When on, the file is created at once and Finder starts renaming it, as with its own New Folder. Needs the Accessibility permission (macOS asks once); without it Blankly asks for the name as usual. If that starts after an update, remove Blankly from System Settings → Privacy & Security → Accessibility and add it again. |
 | Check for updates daily | See [Updates](#updates). |
 | Templates Folder… / Change… | The path above the buttons shows where your templates are. **Templates Folder…** opens it. **Change…** picks another folder, for example one in iCloud Drive to share templates between Macs; templates you already have are copied there, dot-files included. It can't be a folder inside the current one. |
 

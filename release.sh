@@ -28,7 +28,9 @@ done
 check_signature() {
   local info; info=$(codesign -dv "$1" 2>&1)
   [[ "$info" != *"Signature=adhoc"* || -n "$BLANKLY_ALLOW_ADHOC" ]] && return
-  echo "Подпись ad-hoc: обновление сбросит разрешения пользователей. Один раз создайте сертификат: zsh sign.sh make-cert" >&2
+  echo "Подпись ad-hoc: обновление сбросит разрешения пользователей." >&2
+  if [[ -n "$FROM_CI" ]]; then echo "В CI нет секретов Developer ID: добавьте их или выпускайте локально, без --from-ci." >&2
+  else echo "Один раз создайте сертификат: zsh sign.sh make-cert" >&2; fi
   echo "Всё равно выпустить так: BLANKLY_ALLOW_ADHOC=1 zsh release.sh …" >&2
   exit 1
 }
