@@ -24,6 +24,15 @@ while (( $# )); do
   esac
 done
 
+# ad-hoc-подпись у каждой версии своя: обновление сбросило бы у всех разрешения macOS (Finder, «Универсальный доступ»)
+check_signature() {
+  local info; info=$(codesign -dv "$1" 2>&1)
+  [[ "$info" != *"Signature=adhoc"* || -n "$BLANKLY_ALLOW_ADHOC" ]] && return
+  echo "Подпись ad-hoc: обновление сбросит разрешения пользователей. Один раз создайте сертификат: zsh sign.sh make-cert" >&2
+  echo "Всё равно выпустить так: BLANKLY_ALLOW_ADHOC=1 zsh release.sh …" >&2
+  exit 1
+}
+
 SPARKLE=.vendor/Sparkle-$(sed -n 's/^SPARKLE_VER=//p' build.sh)
 
 if [[ -n "$FROM_CI" ]]; then
@@ -35,14 +44,16 @@ if [[ -n "$FROM_CI" ]]; then
   [[ "$RUN_SHA" == "$MAIN_SHA" ]] || { echo "Прогон $FROM_CI собран из $RUN_SHA, а origin/main — $MAIN_SHA. Сначала синхронизируйте форк с main." >&2; exit 1 }
   gh run download "$FROM_CI" ${CI_REPO:+-R "$CI_REPO"} -n Blankly -D build
   [[ -f build/Blankly.zip ]] || { echo "В прогоне $FROM_CI нет Blankly.zip" >&2; exit 1 }
-  # версию берём из самого приложения в архиве
-  unzip -q -o build/Blankly.zip 'Blankly.app/Contents/Info.plist' -d build/obj-ci
+  # версию и подпись берём из самого приложения в архиве
+  ditto -x -k build/Blankly.zip build/obj-ci
   VERSION=$(defaults read "$PWD/build/obj-ci/Blankly.app/Contents/Info.plist" CFBundleShortVersionString)
+  check_signature build/obj-ci/Blankly.app
   [[ -f "build/Blankly-$VERSION.dmg" ]] || { echo "В прогоне нет Blankly-$VERSION.dmg" >&2; exit 1 }
   rm -rf build/obj-ci
 else
   zsh build.sh --no-install
   VERSION=$(defaults read "$PWD/build/Blankly.app/Contents/Info.plist" CFBundleShortVersionString)
+  check_signature build/Blankly.app
 fi
 TAG=${BLANKLY_TAG:-v$VERSION}
 

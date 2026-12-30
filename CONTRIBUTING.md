@@ -19,7 +19,15 @@ Bugs: use the [bug report form](../../issues/new/choose). Ideas and questions: [
 
 ## Code signing (maintainers)
 
-By default `build.sh` signs ad-hoc (no Apple account needed). Releases can instead be signed with a **Developer ID Application** certificate and notarized by Apple. This is done by the **release-build** workflow (`.github/workflows/release-build.yml`, started by hand: Actions → release-build → Run workflow, optional version). The signing logic lives in [`sign.sh`](sign.sh).
+By default `build.sh` signs ad-hoc (no Apple account needed). An ad-hoc signature is different in every build, and macOS ties permissions (Finder, Accessibility) to it, so each update would reset them. The maintainer therefore signs releases with one permanent self-signed certificate, free of charge:
+
+```bash
+zsh sign.sh make-cert   # once: creates "Blankly Self-Signed" in the login keychain
+```
+
+After that `build.sh` and `release.sh` use it by themselves. Export a backup from Keychain Access: a new certificate means one more reset for users. `release.sh` refuses to publish an ad-hoc build unless `BLANKLY_ALLOW_ADHOC=1` is set. A self-signed build is still not notarized: the first launch works as with ad-hoc.
+
+Releases can instead be signed with a **Developer ID Application** certificate and notarized by Apple. This is done by the **release-build** workflow (`.github/workflows/release-build.yml`, started by hand: Actions → release-build → Run workflow, optional version). The signing logic lives in [`sign.sh`](sign.sh).
 
 If the secrets below are missing, the workflow still works and produces an ad-hoc build, so nothing breaks for forks and contributors.
 
@@ -68,8 +76,8 @@ Repository secrets: Settings → Secrets and variables → Actions → *New repo
    ```bash
    zsh release.sh --from-ci <run-id> --notes "What's new" --notes-ru "Что нового"
    ```
-   It downloads the artifacts, signs `Blankly.zip` with the Sparkle (EdDSA) key, writes `appcast.xml` and creates the GitHub release. Without `--from-ci` it builds locally, ad-hoc, as before.
+   It downloads the artifacts, signs `Blankly.zip` with the Sparkle (EdDSA) key, writes `appcast.xml` and creates the GitHub release. Without `--from-ci` it builds locally and signs with the self-signed certificate.
 
-### Updating from an ad-hoc version
+### Updating from an ad-hoc version (to a self-signed or Developer ID build)
 
-Sparkle accepts an update when the archive's EdDSA signature matches the `SUPublicEDKey` of the installed app; a change of the code-signing identity is allowed in that case. So users of the ad-hoc versions update to the Developer ID build normally. Because macOS ties permissions to the signing identity, they may once be asked again to let Blankly control Finder, and may need to re-enable the Finder extension (Settings → *Turn On…*). Keep the Sparkle key and `SUPublicEDKey` unchanged.
+Sparkle accepts an update when the archive's EdDSA signature matches the `SUPublicEDKey` of the installed app; a change of the code-signing identity is allowed in that case. So users of the ad-hoc versions update normally. Because macOS ties permissions to the signing identity, they may once be asked again to let Blankly control Finder, may need to turn Accessibility off and on again for *rename in Finder*, and may need to re-enable the Finder extension (Settings → *Turn On…*). Keep the Sparkle key and `SUPublicEDKey` unchanged.

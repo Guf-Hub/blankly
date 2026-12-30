@@ -68,15 +68,15 @@ Open the menu (Control + Option + N) → **Settings…** at the bottom.
 
 | Setting | What it does |
 |---|---|
-| Shortcut | Click the field and press a new combination. It must include ⌃ or ⌥. Esc or switching to another app cancels. If another app already uses it, Blankly says so. |
-| Formats | **Set Up…** opens a list: New Folder and every format. Each row has a **Show** checkbox (at least one item must stay), a shortcut field and **Open in…**, the app that opens this file type by default (macOS asks you to confirm the change; for HTML only browsers are listed, because macOS makes the chosen one your default web browser too). Drag rows to set the order. For a shortcut, click a field and press **Control + Option** + a key. Pressing it later asks for a name and creates that file right away, no menu. The menu shows the shortcut next to its format. Blankly warns if the shortcut is already used by its menu, another format, macOS (Settings → Keyboard → Keyboard Shortcuts) or another app. Control + Option is required because macOS can't tell which shortcuts other apps use inside their own menus, and those rarely use this pair. |
+| Shortcut | Click the field and press a new combination. It must include ⌃ or ⌥. Esc or switching to another app cancels. If another app holds it exclusively, Blankly says so; otherwise macOS doesn't tell, and both apps react. |
+| Formats | **Set Up…** opens a list: New Folder and every format. Each row has a **Show** checkbox (at least one item must stay), a shortcut field and **Open in…**, the app that opens this file type by default (macOS asks you to confirm the change; for HTML only browsers are listed, because macOS makes the chosen one your default web browser too). Drag rows to set the order. For a shortcut, click a field and press **Control + Option** + a key. Pressing it later asks for a name and creates that file right away, no menu. The menu shows the shortcut next to its format. Blankly warns if the shortcut is already used by its menu, another format, macOS (Settings → Keyboard → Keyboard Shortcuts) or an app that holds it exclusively. Control + Option is required because macOS can't tell which shortcuts other apps use inside their own menus, and those rarely use this pair. |
 | Language | English, Русский, Deutsch, Français, Español, 简体中文 or 日本語. By default Blankly follows the system language and falls back to English. |
 | Open at login | Starts Blankly in the background when you log in, so the shortcut always works. |
 | Finder right-click | **Turn On…** opens the macOS list of Finder extensions; enable Blankly there. |
 | Open file right after creating | Off by default. When on, a new file opens in its default app. A folder is only selected in Finder. If nothing can open the file, it is just selected. |
-| Don't ask for a name — rename in Finder | Off by default. When on, the file is created at once and Finder starts renaming it, as with its own New Folder. Needs the Accessibility permission (macOS asks once). |
+| Don't ask for a name — rename in Finder | Off by default. When on, the file is created at once and Finder starts renaming it, as with its own New Folder. Needs the Accessibility permission (macOS asks once); without it Blankly asks for the name as usual. |
 | Check for updates daily | See [Updates](#updates). |
-| Templates Folder… / Change… | The path above the buttons shows where your templates are. **Templates Folder…** opens it. **Change…** picks another folder, for example one in iCloud Drive to share templates between Macs; templates you already have are copied there, dot-files included. |
+| Templates Folder… / Change… | The path above the buttons shows where your templates are. **Templates Folder…** opens it. **Change…** picks another folder, for example one in iCloud Drive to share templates between Macs; templates you already have are copied there, dot-files included. It can't be a folder inside the current one. |
 
 ## Finder
 
@@ -170,7 +170,7 @@ zsh release.sh --notes "…" --notes-ru "…" # maintainer: build, sign the upda
 
 **Releasing (maintainer).** `--notes` (Markdown) goes both into the GitHub release and into the update window of Blankly; `--notes-ru` adds the Russian text, shown on a Russian Mac. Other arguments go to `gh release create` (for example `--prerelease`).
 
-By default the build is signed ad-hoc on your Mac. A Developer ID build, signed and notarized by Apple, comes from GitHub Actions: run the **release-build** workflow (Actions → release-build → Run workflow), then publish its result with `zsh release.sh --from-ci <run-id> --notes "…"`. The update archive is still signed with the Sparkle key on the maintainer's Mac. Without the signing secrets the workflow simply makes an ad-hoc build. Details: [CONTRIBUTING.md](CONTRIBUTING.md#code-signing-maintainers).
+By default the build is signed ad-hoc on your Mac, or with the *Blankly Self-Signed* certificate if `zsh sign.sh make-cert` created one. A Developer ID build, signed and notarized by Apple, comes from GitHub Actions: run the **release-build** workflow (Actions → release-build → Run workflow), then publish its result with `zsh release.sh --from-ci <run-id> --notes "…"`. The update archive is still signed with the Sparkle key on the maintainer's Mac. Without the signing secrets the workflow simply makes an ad-hoc build. Details: [CONTRIBUTING.md](CONTRIBUTING.md#code-signing-maintainers).
 
 The first build downloads [Sparkle](https://github.com/sparkle-project/Sparkle) 2.10.0 into `.vendor/` and checks its SHA-256.
 

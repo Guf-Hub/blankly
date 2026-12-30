@@ -5,7 +5,8 @@ import Carbon.HIToolbox
 // MARK: - Строки
 
 // Строки интерфейса: язык → ключ → текст. Английский — основной: ключи берутся из него, а если перевода нет, показывается он.
-// Добавить язык: словарь ниже, строка в supportedLangs (Languages.swift), CFBundleLocalizations в build.sh.
+// Добавить язык: словарь ниже, строка в supportedLangs (Languages.swift), CFBundleLocalizations в build.sh,
+// Resources/InfoPlist/<код>.lproj (текст запроса доступа к Finder).
 // Переводы машинные, носителями языка не проверены.
 let translations: [String: [String: String]] = [
     "en": [
@@ -47,6 +48,7 @@ let translations: [String: [String: String]] = [
         "usedSystem": "Used by macOS: Settings → Keyboard",
         "login": "Open at login",
         "loginFail": "Couldn’t change login item",
+        "templatesInside": "New folder can’t be inside the current one",
         "myTemplates": "My Templates",
         "updateAvail": "Version %@ is available — update",
         "checkNow": "Check for Updates…",
@@ -114,6 +116,7 @@ let translations: [String: [String: String]] = [
         "usedSystem": "Занято в macOS: Настройки → Клавиатура",
         "login": "Запускать при входе в систему",
         "loginFail": "Не удалось изменить автозапуск",
+        "templatesInside": "Новая папка не может быть внутри текущей",
         "myTemplates": "Мои шаблоны",
         "updateAvail": "Доступна версия %@ — обновить",
         "checkNow": "Проверить обновления…",
@@ -181,6 +184,7 @@ let translations: [String: [String: String]] = [
         "usedSystem": "Von macOS belegt: Einstellungen → Tastatur",
         "login": "Beim Anmelden öffnen",
         "loginFail": "Anmeldeobjekt konnte nicht geändert werden",
+        "templatesInside": "Neuer Ordner darf nicht im aktuellen liegen",
         "myTemplates": "Meine Vorlagen",
         "updateAvail": "Version %@ verfügbar – aktualisieren",
         "checkNow": "Nach Updates suchen …",
@@ -248,6 +252,7 @@ let translations: [String: [String: String]] = [
         "usedSystem": "Utilisé par macOS : Réglages → Clavier",
         "login": "Ouvrir à l’ouverture de session",
         "loginFail": "Impossible de modifier l’élément d’ouverture",
+        "templatesInside": "Le nouveau dossier ne peut pas être dans l’actuel",
         "myTemplates": "Mes modèles",
         "updateAvail": "La version %@ est disponible — mettre à jour",
         "checkNow": "Rechercher les mises à jour…",
@@ -315,6 +320,7 @@ let translations: [String: [String: String]] = [
         "usedSystem": "En uso por macOS: Ajustes → Teclado",
         "login": "Abrir al iniciar sesión",
         "loginFail": "No se pudo cambiar el elemento de inicio",
+        "templatesInside": "La nueva carpeta no puede estar en la actual",
         "myTemplates": "Mis plantillas",
         "updateAvail": "Versión %@ disponible — actualizar",
         "checkNow": "Buscar actualizaciones…",
@@ -382,6 +388,7 @@ let translations: [String: [String: String]] = [
         "usedSystem": "已被 macOS 占用：设置 → 键盘",
         "login": "登录时打开",
         "loginFail": "无法更改登录项",
+        "templatesInside": "新文件夹不能位于当前文件夹内",
         "myTemplates": "我的模板",
         "updateAvail": "版本 %@ 可用 — 更新",
         "checkNow": "检查更新…",
@@ -449,6 +456,7 @@ let translations: [String: [String: String]] = [
         "usedSystem": "macOS で使用中: 設定 → キーボード",
         "login": "ログイン時に開く",
         "loginFail": "ログイン項目を変更できませんでした",
+        "templatesInside": "新しいフォルダは現在のフォルダ内に置けません",
         "myTemplates": "マイテンプレート",
         "updateAvail": "バージョン %@ が利用可能 — アップデート",
         "checkNow": "アップデートを確認…",
@@ -655,6 +663,13 @@ private func isTemplateCandidate(_ url: URL) -> Bool {
 // Всё, что в папке может быть шаблоном (без служебного); общий отбор для списка и переноса папки («Изменить…»)
 func templateCandidates(in dir: URL) -> [URL] {
     ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).filter(isTemplateCandidate)
+}
+
+// dir лежит внутри parent (в том числе по ссылке): сравнивает сама файловая система, а не строки путей
+func isInside(_ dir: URL, of parent: URL) -> Bool {
+    var r = FileManager.URLRelationship.other
+    try? FileManager.default.getRelationship(&r, ofDirectoryAt: parent, toItemAt: dir.resolvingSymlinksInPath())
+    return r == .contains
 }
 
 // Шаблоны в папке: папки, файлы с расширением и dot-файлы, по имени. Ссылка (symlink) на файл или папку — тоже шаблон:

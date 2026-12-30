@@ -29,7 +29,7 @@ rm -rf build && mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources/template
 # 1. Код: две архитектуры → один файл
 for arch in arm64 x86_64; do
   swiftc -O -target "$arch-apple-macos13" -F "$SPARKLE" -framework Sparkle \
-    -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "build/obj/$NAME-$arch" main.swift SettingsWindow.swift Core.swift Formats.swift FormatOrder.swift Languages.swift Clipboard.swift
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "build/obj/$NAME-$arch" main.swift SettingsWindow.swift Core.swift Formats.swift FormatOrder.swift Languages.swift Clipboard.swift LinkToken.swift
 done
 lipo -create build/obj/$NAME-arm64 build/obj/$NAME-x86_64 -output "$OUT/Contents/MacOS/$NAME"
 mkdir -p "$OUT/Contents/Frameworks"
@@ -40,7 +40,7 @@ EXT="$OUT/Contents/PlugIns/BlanklyFinder.appex"
 mkdir -p "$EXT/Contents/MacOS"
 for arch in arm64 x86_64; do
   swiftc -O -target "$arch-apple-macos13" -application-extension -module-name BlanklyFinder \
-    -Xlinker -e -Xlinker _NSExtensionMain -o "build/obj/ext-$arch" FinderExtension.swift Formats.swift FormatOrder.swift Languages.swift Clipboard.swift
+    -Xlinker -e -Xlinker _NSExtensionMain -o "build/obj/ext-$arch" FinderExtension.swift Formats.swift FormatOrder.swift Languages.swift Clipboard.swift LinkToken.swift
 done
 lipo -create build/obj/ext-arm64 build/obj/ext-x86_64 -output "$EXT/Contents/MacOS/BlanklyFinder"
 cat > "$EXT/Contents/Info.plist" <<EOF
@@ -80,6 +80,7 @@ iconutil -c icns "$ICONSET" -o "$OUT/Contents/Resources/AppIcon.icns"
 
 # 3. Шаблоны офисных файлов и Info.plist
 cp Resources/templates/empty.* "$OUT/Contents/Resources/templates/"
+cp -R Resources/InfoPlist/*.lproj "$OUT/Contents/Resources/"   # переводы запроса доступа к Finder
 cat > "$OUT/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -105,11 +106,11 @@ cat > "$OUT/Contents/Info.plist" <<EOF
 	<key>SUFeedURL</key><string>$FEED</string>
 	<key>SUPublicEDKey</key><string>$SPARKLE_PUBLIC_KEY</string>
 	<key>SUEnableAutomaticChecks</key><true/>
-	<key>NSAppleEventsUsageDescription</key><string>Чтобы узнать, какая папка открыта в Finder, и создать файл в ней.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Blankly needs this to see which folder is open in Finder, and to place and select the new file there.</string>
 </dict>
 </plist>
 EOF
-# подпись (ad-hoc, а с SIGN_IDENTITY — Developer ID): см. sign.sh
+# подпись (сертификат из Связки ключей или SIGN_IDENTITY, иначе ad-hoc): см. sign.sh
 zsh sign.sh sign "$OUT" build/obj/ext.entitlements
 
 # 4. Для раздачи: zip и DMG (окно «перетащите в Программы»)

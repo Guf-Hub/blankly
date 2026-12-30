@@ -14,6 +14,8 @@ testTemplateLinksAndFormatList()
 testReviewFixes()
 testDotTemplates()
 testReviewRest()
+testAuditFixes()
+testInfoPlistStrings(dir: templatesDir + "/../InfoPlist")
 testTemplates(dir: templatesDir)
 
 print(failures == 0 ? "OK: \(checks) проверок" : "FAILED: \(failures) из \(checks)")

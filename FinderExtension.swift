@@ -117,15 +117,17 @@ final class FinderSync: FIFinderSync {
         if sender.tag == -2 { ext = "clipboard" }
         if sender.tag == 0 { ext = "folder" }
         if sender.tag > 0, sender.tag <= Self.allExts.count { ext = Self.allExts[sender.tag - 1] }
-        if let url = Self.link(dir: dir, ext: ext) { NSWorkspace.shared.open(url) }
+        let token = UserDefaults(suiteName: "app.blankly")?.string(forKey: LinkToken.key)
+        if let url = Self.link(dir: dir, ext: ext, token: token) { NSWorkspace.shared.open(url) }
     }
 
-    // blankly://new?path=…[&ext=…] — разбирает Blankly (parseLink в Core.swift)
-    static func link(dir: URL, ext: String?) -> URL? {
+    // blankly://new?path=…[&ext=…][&key=…] — разбирает Blankly (parseLink в Core.swift, LinkToken)
+    static func link(dir: URL, ext: String?, token: String? = nil) -> URL? {
         var c = URLComponents()
         c.scheme = "blankly"
         c.host = "new"
         c.queryItems = [URLQueryItem(name: "path", value: dir.path)] + (ext.map { [URLQueryItem(name: "ext", value: $0)] } ?? [])
+            + (token.map { [URLQueryItem(name: LinkToken.param, value: $0)] } ?? [])
         return c.url
     }
 }
